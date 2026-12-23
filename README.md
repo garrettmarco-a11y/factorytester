@@ -1,8 +1,13 @@
-# factorytester
+# Grimdark System Admin (factorytester)
 
-A Godot 4.8 project built by a "development factory": AI workers take orders
-from a queue, other AI workers try to prove the result wrong, and plain code
-decides what gets merged.
+A grimdark space-feudal administration simulation, being rebuilt in Godot 4.8
+from a Python prototype (`reference/`). The player governs a troubled hive city
+through subordinate agents, task assignments, resources, time, Imperial tribute
+and events. Design: `hub/gdd.md`. Plan: `hub/roadmap.md`.
+
+It is built by a "development factory": AI workers take orders from a queue,
+other AI workers try to prove the result wrong, and plain code decides what
+gets merged.
 
 ## Branches
 
@@ -27,7 +32,8 @@ pass or a message to fail.
 
 - `scenes/`, `scripts/`: the game.
 - `tests/`: Godot tests and the headless runner.
-- `hub/`: what a new AI session reads to start cold: role rules, specs, ledger.
+- `hub/`: what a new AI session reads to start cold: design, roadmap, decisions, role rules, specs, ledger.
+- `reference/`: the Python prototype. Read-only.
 - `factory/`: the coordinator (order queue). Its state in `factory/state/` is local and not committed.
 
 ## Running the factory
