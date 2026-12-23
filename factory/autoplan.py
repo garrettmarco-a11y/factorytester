@@ -37,6 +37,19 @@ class Autoplan:
         self.first_new_id = max([o["id"] for o in orders], default=0) + 1
         self.cost_before = sum(o["cost_usd"] for o in orders)
         self.submitted = []
+        self._warned = {}
+
+    def warn_about_missing_workers(self):
+        """Say so when orders wait for a role that no running worker covers."""
+        waiting = self.c.waiting_roles()
+        active = self.c.active_roles()
+        for role, count in sorted(waiting.items()):
+            if role in active or self.now() - self._warned.get(role, -1e9) < 600:
+                continue
+            self._warned[role] = self.now()
+            article = "an" if role[0] in "aeiou" else "a"
+            self.log("WARNING: %d order%s waiting for %s %s, and no %s worker is running." % (
+                count, " is" if count == 1 else "s are", article, role, role))
 
     def spent(self):
         return sum(o["cost_usd"] for o in self.c.list()) - self.cost_before
@@ -52,6 +65,7 @@ class Autoplan:
         if self.now() - self.started >= self.hours * 3600:
             return "the time limit of %g hours is up" % self.hours
         if any(o["state"] in ("queued", "running") for o in orders):
+            self.warn_about_missing_workers()
             return None  # work in progress; nothing to do yet
         if self.submitted:
             last = next(o for o in orders if o["id"] == self.submitted[-1])
@@ -75,7 +89,7 @@ class Autoplan:
         unfinished = [o for o in new if o["state"] not in ("done", "cancelled")]
         for o in unfinished:
             lines.append("  still %s: order %d, %s" % (o["state"], o["id"], o["title"]))
-        lines.append("Check the merged work, then run autoplan again to continue.")
+        lines.append("Check the merged work, then run it again to continue.")
         return "\n".join(lines)
 
     def run(self, poll_seconds=30, sleep=time.sleep):

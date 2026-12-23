@@ -72,12 +72,31 @@ class AutoplanTest(unittest.TestCase):
             self.c.report(oid, "b", "fail", "broken")
         self.assertIn("blocked", self.auto().step())
 
+    def test_warns_when_no_worker_covers_a_waiting_role(self):
+        self.c.submit("spec", "revise a spec")
+        auto = self.auto()
+        self.c.checkin("builder-1", "builder")
+        self.assertIsNone(auto.step())
+        self.assertEqual(self.lines, [])  # it has only just been queued
+        self.clock.t += 130
+        self.c.checkin("builder-1", "builder")
+        auto.step()
+        self.assertEqual(len(self.lines), 1)
+        self.assertIn("1 order is waiting for a analyst", self.lines[0].replace("an analyst", "a analyst"))
+        auto.step()
+        self.assertEqual(len(self.lines), 1)  # not repeated straight away
+        self.c.checkin("analyst-1", "analyst")
+        self.clock.t += 700
+        self.c.checkin("analyst-1", "analyst")
+        auto.step()
+        self.assertEqual(len(self.lines), 1)  # covered now
+
     def test_summary_lists_unfinished_orders(self):
         auto = self.auto()
         auto.step()
         text = auto.summary("test")
         self.assertIn("still queued: order 1", text)
-        self.assertIn("run autoplan again", text)
+        self.assertIn("run it again", text)
 
 
 if __name__ == "__main__":

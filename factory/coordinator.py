@@ -23,6 +23,7 @@ import time
 
 LEASE_SECONDS = 5 * 60
 MAX_ATTEMPTS = 3
+MAX_CRASHES = 5  # crashes in a row on one order before it is blocked
 DEFAULT_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "queue.db")
 
 # The stages each order type passes through, and the role that works each one.
@@ -51,6 +52,11 @@ CREATE TABLE IF NOT EXISTS orders (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS workers (
+    name TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    last_seen REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id INTEGER NOT NULL,
@@ -70,6 +76,9 @@ class Coordinator:
         self.db = sqlite3.connect(path, timeout=30, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(orders)")}
+        if "crashes" not in columns:  # queues made before crash counting
+            self.db.execute("ALTER TABLE orders ADD COLUMN crashes INTEGER NOT NULL DEFAULT 0")
         self.now = now
 
     # -- helpers ---------------------------------------------------------
@@ -97,6 +106,47 @@ class Coordinator:
                 (self.now(), row["id"]),
             )
             self._event(row["id"], row["worker"], "lease_lost")
+
+    # -- workers and pausing ---------------------------------------------
+    def checkin(self, worker, role):
+        """A worker says it is alive. Lets autoplan notice a role nobody is covering."""
+        self.db.execute(
+            "INSERT INTO workers (name, role, last_seen) VALUES (?,?,?) "
+            "ON CONFLICT(name) DO UPDATE SET role=excluded.role, last_seen=excluded.last_seen",
+            (worker, role, self.now()),
+        )
+
+    def active_roles(self, within_seconds=180):
+        rows = self.db.execute("SELECT DISTINCT role FROM workers WHERE last_seen >= ?",
+                               (self.now() - within_seconds,))
+        return {r["role"] for r in rows}
+
+    def _pause_file(self):
+        return None if self.path == ":memory:" else os.path.join(os.path.dirname(os.path.abspath(self.path)), "PAUSE")
+
+    def paused(self):
+        """While paused, workers finish what they hold and claim nothing new."""
+        f = self._pause_file()
+        return getattr(self, "_paused", False) if f is None else os.path.exists(f)
+
+    def set_paused(self, value):
+        f = self._pause_file()
+        if f is None:
+            self._paused = bool(value)
+        elif value:
+            open(f, "w").close()
+        elif os.path.exists(f):
+            os.remove(f)
+
+    def waiting_roles(self, waited_seconds=120):
+        """Roles that queued orders have been waiting on for a while, with how many orders each."""
+        self._expire_leases()
+        waiting = {}
+        for o in self.db.execute("SELECT * FROM orders WHERE state='queued' AND updated_at <= ?",
+                                 (self.now() - waited_seconds,)):
+            role = PIPELINES[o["type"]][o["stage"]]
+            waiting[role] = waiting.get(role, 0) + 1
+        return waiting
 
     # -- operations ------------------------------------------------------
     def submit(self, type, title, body=""):
@@ -146,14 +196,19 @@ class Coordinator:
         return True
 
     def report(self, order_id, worker, result, note="", cost_usd=0.0):
-        """result: pass, fail (costs an attempt) or crash (costs nothing)."""
-        if result not in ("pass", "fail", "crash"):
-            raise ValueError("result must be pass, fail or crash")
+        """result: pass, fail (costs an attempt), crash (costs no attempt, but five in a
+        row block the order) or retry (not ready yet; try again later)."""
+        if result not in ("pass", "fail", "crash", "retry"):
+            raise ValueError("result must be pass, fail, crash or retry")
         row = self._get(order_id)
         if row["state"] != "running" or row["worker"] != worker:
             raise RuntimeError("order %s is not held by %s" % (order_id, worker))
         stages = PIPELINES[row["type"]]
         state, stage, failures = "queued", row["stage"], row["failures"]
+        crashes = row["crashes"] + 1 if result == "crash" else 0 if result in ("pass", "fail") else row["crashes"]
+        if crashes >= MAX_CRASHES:
+            state = "blocked"
+            note = "crashed %d times in a row. Last: %s" % (crashes, note)
         if result == "pass":
             if stage + 1 >= len(stages):
                 state = "done"
@@ -165,9 +220,9 @@ class Coordinator:
             if failures >= MAX_ATTEMPTS:
                 state = "blocked"
         self.db.execute(
-            "UPDATE orders SET state=?, stage=?, failures=?, worker=NULL, lease_until=NULL,"
+            "UPDATE orders SET state=?, stage=?, failures=?, crashes=?, worker=NULL, lease_until=NULL,"
             " cost_usd=cost_usd+?, note=?, updated_at=? WHERE id=?",
-            (state, stage, failures, cost_usd, note, self.now(), order_id),
+            (state, stage, failures, crashes, cost_usd, note, self.now(), order_id),
         )
         self._event(order_id, worker, result, note)
         return state
@@ -177,7 +232,7 @@ class Coordinator:
         if row["state"] != "blocked":
             raise RuntimeError("order %s is not blocked" % order_id)
         self.db.execute(
-            "UPDATE orders SET state='queued', failures=0, note=?, updated_at=? WHERE id=?",
+            "UPDATE orders SET state='queued', failures=0, crashes=0, note=?, updated_at=? WHERE id=?",
             (note, self.now(), order_id),
         )
         self._event(order_id, None, "unblocked", note)
@@ -214,7 +269,7 @@ def main(argv=None):
     s = sub.add_parser("report")
     s.add_argument("--order", type=int, required=True)
     s.add_argument("--worker", required=True)
-    s.add_argument("--result", required=True, choices=["pass", "fail", "crash"])
+    s.add_argument("--result", required=True, choices=["pass", "fail", "crash", "retry"])
     s.add_argument("--note", default="")
     s.add_argument("--cost", type=float, default=0.0)
     s = sub.add_parser("unblock")
