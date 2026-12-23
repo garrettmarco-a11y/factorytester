@@ -240,7 +240,8 @@ class Worker:
         return self.finish_make(order, text, cost)
 
     def finish_make(self, order, text, cost):
-        files = self.changed_files()
+        own_ledger = "hub/ledger/order-%d.md" % order["id"]  # written by the factory on an earlier attempt
+        files = [f for f in self.changed_files() if f != own_ledger]
         if not files:
             return "fail", "the session changed no files", cost
         bad = self.file_rule_violations(order["type"], files)
@@ -249,6 +250,7 @@ class Worker:
         ok, why = self.run_checks()
         if not ok:
             return "fail", why, cost
+        self.write_ledger(order)
         self.git("add", "-A")
         code, _ = self.git("diff", "--cached", "--quiet", check=False)
         if code != 0:
@@ -258,6 +260,14 @@ class Worker:
                                    "Order %d: %s" % (order["id"], order["title"]),
                                    "%s\n\n---\nMaker's report (%s):\n\n%s" % (order["body"], self.name, text[-3000:]))
         return "pass", "pull request #%s" % number, cost
+
+    def write_ledger(self, order):
+        """One small file per order, so orders built side by side never conflict."""
+        folder = os.path.join(self.clone, "hub", "ledger")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "order-%d.md" % order["id"]), "w", encoding="utf-8", newline="\n") as f:
+            f.write("# Order %d: %s\n\n- Type: %s\n- Maker: %s\n\n%s\n" % (
+                order["id"], order["title"], order["type"], self.name, order["body"].strip()))
 
     def finish_review(self, order, text, cost):
         self.git("reset", "--hard")  # a verifier's changes are thrown away

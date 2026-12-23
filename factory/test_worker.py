@@ -118,6 +118,7 @@ class WorkerTest(unittest.TestCase):
         out = subprocess.run(["git", "ls-tree", "-r", "--name-only", "factory/main"], cwd=self.bare,
                              stdout=subprocess.PIPE, text=True).stdout
         self.assertIn("scripts/feature.gd", out)
+        self.assertIn("hub/ledger/order-1.md", out)
         self.assertAlmostEqual(self.order()["cost_usd"], 3.0)
 
     def test_banned_file_fails_the_order_and_nothing_is_pushed(self):
