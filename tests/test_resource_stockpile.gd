@@ -1,6 +1,5 @@
 extends RefCounted
-## Tests T1 to T7, T9 and T10 of hub/specs/resources.md.
-## T8 needs GameState and belongs to a later order.
+## Tests T1 to T10 of hub/specs/resources.md.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const MATERIALS := ResourceStockpile.ResourceType.MATERIALS
@@ -186,3 +185,14 @@ func test_t10_subtract_edge_cases() -> String:
 		[MATERIALS, -5, true, [55, 30, 20]],
 		[UNKNOWN, 0, false, [50, 30, 20]],
 	])
+
+
+func test_t8_one_day() -> String:
+	var rng := RandomNumberGenerator.new()
+	var state := GameState.new(rng)
+	state.tasks = []
+	# After construction, which makes draws.
+	rng.seed = 1
+	state.advance_tick()
+	return _expect("T8 [amounts, log]", [_amounts(state.resources), Array(state.events_log)],
+			[[51, 31, 21], []])
