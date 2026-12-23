@@ -25,6 +25,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from coordinator import Coordinator, DEFAULT_DB  # noqa: E402
+from app_token import AppAuth  # noqa: E402
 
 MAKER_ROLES = ("analyst", "builder", "player")
 
@@ -36,9 +37,9 @@ def load_config(path=None):
     return cfg
 
 
-def run(cmd, cwd, check=True, timeout=None):
+def run(cmd, cwd, check=True, timeout=None, env=None):
     """Run a command, return (exit code, combined output)."""
-    p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    p = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True, encoding="utf-8", errors="replace", timeout=timeout)
     if check and p.returncode != 0:
         raise RuntimeError("%s failed (%d):\n%s" % (" ".join(cmd), p.returncode, p.stdout[-2000:]))
@@ -48,11 +49,14 @@ def run(cmd, cwd, check=True, timeout=None):
 class GitHub:
     """The few GitHub calls the factory needs, through the gh CLI."""
 
-    def __init__(self, repo, cwd):
-        self.repo, self.cwd = repo, cwd
+    def __init__(self, repo, cwd, auth=None):
+        self.repo, self.cwd, self.auth = repo, cwd, auth
+
+    def _env(self):
+        return self.auth.env() if self.auth else None
 
     def _api(self, *args):
-        _, out = run(["gh", "api", *args], self.cwd)
+        _, out = run(["gh", "api", *args], self.cwd, env=self._env())
         return json.loads(out) if out.strip() else None
 
     def find_pr(self, branch):
@@ -74,20 +78,26 @@ class GitHub:
     def merge(self, number):
         """Merge the pull request. GitHub refuses if the required checks have not passed."""
         code, out = run(["gh", "api", "-X", "PUT", "repos/%s/pulls/%d/merge" % (self.repo, number),
-                         "-f", "merge_method=merge"], self.cwd, check=False)
+                         "-f", "merge_method=merge"], self.cwd, check=False, env=self._env())
         return code == 0, out[-500:]
 
 
 class Worker:
-    def __init__(self, name, role, clone, cfg, coordinator, github=None, hidden_checks=None, log=print):
+    def __init__(self, name, role, clone, cfg, coordinator, github=None, hidden_checks=None, log=print, auth=None):
         self.name, self.role, self.cfg, self.c, self.log = name, role, cfg, coordinator, log
         self.clone = os.path.abspath(clone)
-        self.gh = github or GitHub(cfg["repo"], self.clone)
+        self.auth = auth
+        self.gh = github or GitHub(cfg["repo"], self.clone, auth)
         self.hidden_checks = hidden_checks
 
     # -- git -------------------------------------------------------------
     def git(self, *args, check=True):
-        return run(["git", *args], self.clone, check=check)
+        # Only git gets the app's token. The AI session is started without it.
+        return run(["git", *args], self.clone, check=check, env=self.auth.env() if self.auth else None)
+
+    def author(self):
+        name, email = self.auth.identity() if self.auth else (self.cfg["git_user"], self.cfg["git_email"])
+        return ["-c", "user.name=" + name, "-c", "user.email=" + email]
 
     def clean_copy(self, branch):
         """Reset the clone to the order's branch if it exists, else to the base branch."""
@@ -161,7 +171,9 @@ class Worker:
     def run_session(self, order):
         """Run one Claude session, sending heartbeats. Returns (ok, text, cost)."""
         cmd = list(self.cfg["claude"]) + ["--max-budget-usd", str(self.cfg["max_budget_usd"])]
-        proc = subprocess.Popen(cmd, cwd=self.clone, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("GH_TOKEN", "GITHUB_TOKEN", "FACTORY_APP_ID", "FACTORY_APP_KEY")}
+        proc = subprocess.Popen(cmd, cwd=self.clone, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
         lost = threading.Event()
         done = threading.Event()
@@ -224,8 +236,7 @@ class Worker:
         self.git("add", "-A")
         code, _ = self.git("diff", "--cached", "--quiet", check=False)
         if code != 0:
-            self.git("-c", "user.name=" + self.cfg["git_user"], "-c", "user.email=" + self.cfg["git_email"],
-                     "commit", "-m", "Order %d: %s" % (order["id"], order["title"]))
+            self.git(*self.author(), "commit", "-m", "Order %d: %s" % (order["id"], order["title"]))
         self.git("push", "--force-with-lease", "-u", "origin", order["branch"])
         number = self.gh.ensure_pr(order["branch"], self.cfg["base_branch"],
                                    "Order %d: %s" % (order["id"], order["title"]),
@@ -271,8 +282,7 @@ class Worker:
             return "fail", "there is no branch %s to merge" % order["branch"], 0.0
         base = self.cfg["base_branch"]
         _, before = self.git("rev-parse", "HEAD")
-        code, out = self.git("-c", "user.name=" + self.cfg["git_user"], "-c", "user.email=" + self.cfg["git_email"],
-                             "merge", "--no-edit", "origin/" + base, check=False)
+        code, out = self.git(*self.author(), "merge", "--no-edit", "origin/" + base, check=False)
         if code != 0:
             self.git("merge", "--abort", check=False)
             return "fail", "merge conflict with %s:\n%s" % (base, out[-1000:]), 0.0
@@ -328,7 +338,10 @@ def main(argv=None):
     p.add_argument("--hidden-checks", default=None, help="folder outside the repository with <order type>.md files")
     p.add_argument("--once", action="store_true")
     a = p.parse_args(argv)
-    worker = Worker(a.worker, a.role, a.clone, load_config(a.config), Coordinator(a.db), hidden_checks=a.hidden_checks)
+    cfg = load_config(a.config)
+    auth = AppAuth.from_env(cfg["repo"])
+    print("GitHub sign-in: %s" % ("app %s" % auth.identity()[0] if auth else "the gh login on this PC"))
+    worker = Worker(a.worker, a.role, a.clone, cfg, Coordinator(a.db), hidden_checks=a.hidden_checks, auth=auth)
     try:
         worker.loop(once=a.once)
     except KeyboardInterrupt:

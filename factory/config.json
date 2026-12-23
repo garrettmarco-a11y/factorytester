@@ -1,8 +1,8 @@
 {
   "repo": "garrettmarco-a11y/factorytester",
   "base_branch": "factory/main",
-  "git_user": "gmarcofactorybot",
-  "git_email": "gmarcofactorybot@users.noreply.github.com",
+  "git_user": "gmarcofactorybot[bot]",
+  "git_email": "gmarcofactorybot[bot]@users.noreply.github.com",
   "godot": "godot",
   "claude": ["claude", "-p", "--output-format", "json", "--permission-mode", "acceptEdits",
              "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash",

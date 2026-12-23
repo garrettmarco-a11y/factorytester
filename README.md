@@ -33,9 +33,22 @@ pass or a message to fail.
 ## Running the factory
 
 Everything below runs on the PC that hosts the factory. It needs Python 3,
-git, the `gh` CLI signed in as the factory's bot account (`gmarcofactorybot`),
-Claude Code (`claude`), and Godot 4.8. Set `FACTORY_GODOT` to the Godot
-executable if `godot` is not on the PATH. Settings are in `factory/config.json`.
+git, the `gh` CLI, Claude Code (`claude`), and Godot 4.8. Set `FACTORY_GODOT`
+to the Godot executable if `godot` is not on the PATH. Settings are in
+`factory/config.json`.
+
+The factory signs in to GitHub as the `gmarcofactorybot` GitHub App. Set two
+environment variables, then check them:
+
+```
+FACTORY_APP_ID=<the App ID from the app's General settings page>
+FACTORY_APP_KEY=<path to the app's private key .pem, outside the repository>
+python factory/app_token.py
+```
+
+The worker gives the app's token to git and `gh` only. The Claude session is
+started without it, so a session cannot push or merge. If the two variables
+are not set, the worker falls back to whoever is logged in to `gh` on the PC.
 
 1. Keep one clone as the factory's home. The queue lives there in `factory/state/`.
 2. Give every slot its own clone, outside the home clone:
