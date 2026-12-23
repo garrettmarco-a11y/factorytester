@@ -1,11 +1,17 @@
 extends RefCounted
-## Tests T1 to T6 of hub/specs/imperial-tribute.md.
-## T7 is checked by reading the code. T8 to T11 need GameState and belong to a
-## later order.
+## Tests T1 to T6 and T8 to T11 of hub/specs/imperial-tribute.md.
+## T7 is checked by reading the code.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const PAID_DAY_8 := "Day 8: Imperial tribute of 30 Materials paid."
 const MISSED_DAY_8 := "Day 8: WARNING: Failed to pay Imperial tribute! Consequences incoming..."
+
+## For the whole-tick tests, T8 to T11.
+const PAID := "Day %d: Imperial tribute of 30 Materials paid."
+const MISSED := "Day %d: WARNING: Failed to pay Imperial tribute! Consequences incoming..."
+## The results hold for any seed. With seed 26 the first day has an equipment
+## malfunction, which takes Materials.
+const SEEDS := [1, 2, 3, 26]
 
 
 func _stockpile(materials: int) -> ResourceStockpile:
@@ -107,3 +113,90 @@ func test_t6_amount_in_text() -> String:
 	var line := t.handle(s, 12)
 	return _expect("T6", [line, s.materials],
 			["Day 12: Imperial tribute of 45 Materials paid.", 5])
+
+
+func _new_game(seed_value: int) -> GameState:
+	var rng := RandomNumberGenerator.new()
+	var state := GameState.new(rng)
+	# After construction, which makes draws.
+	rng.seed = seed_value
+	return state
+
+
+## Sets Materials before every tick. Returns days_until_due after each tick.
+func _run(state: GameState, materials: int, ticks: int) -> Array:
+	var counters := []
+	for i in ticks:
+		state.resources.materials = materials
+		state.advance_tick()
+		counters.append(state.tribute.days_until_due)
+	return counters
+
+
+func _tribute_lines(state: GameState) -> Array:
+	return Array(state.events_log).filter(
+			func(line: String) -> bool: return line.contains("tribute"))
+
+
+func test_t8_always_paid() -> String:
+	for seed_value in SEEDS:
+		var label := "T8 seed %d " % seed_value
+		var state := _new_game(seed_value)
+		var counters := _run(state, 1000, 6)
+		var error := _expect(label + "lines after 6 ticks", _tribute_lines(state), [])
+		if error != "":
+			return error
+		counters += _run(state, 1000, 64)
+		error = _expect(label + "[day, first nine counters, lowest is at least 1, lines]",
+				[state.day, counters.slice(0, 9), counters.min() >= 1, _tribute_lines(state)],
+				[71, [6, 5, 4, 3, 2, 1, 30, 29, 28], true, [PAID % 8, PAID % 38, PAID % 68]])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t9_always_missed() -> String:
+	for seed_value in SEEDS:
+		var state := _new_game(seed_value)
+		var counters := _run(state, 0, 21)
+		var error := _expect(
+				"T9 seed %d [day, first nine counters, lowest is at least 1, lines, amount]" % seed_value,
+				[state.day, counters.slice(0, 9), counters.min() >= 1, _tribute_lines(state),
+				state.tribute.amount],
+				[22, [6, 5, 4, 3, 2, 1, 7, 6, 5], true, [MISSED % 8, MISSED % 15, MISSED % 22], 30])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t10_paid_after_a_miss() -> String:
+	for seed_value in SEEDS:
+		var state := _new_game(seed_value)
+		_run(state, 0, 13)
+		# The tick that starts on day 14 and ends on day 15.
+		_run(state, 1000, 1)
+		_run(state, 0, 37)
+		var error := _expect("T10 seed %d [day, lines, days_until_due]" % seed_value,
+				[state.day, _tribute_lines(state), state.tribute.days_until_due],
+				[52, [MISSED % 8, PAID % 15, MISSED % 45, MISSED % 52], 7])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t11_enough_the_day_after() -> String:
+	for seed_value in SEEDS:
+		var state := _new_game(seed_value)
+		_run(state, 0, 7)
+		_run(state, 1000, 6)
+		var error := _expect("T11 seed %d after 13 ticks [day, lines, days_until_due]" % seed_value,
+				[state.day, _tribute_lines(state), state.tribute.days_until_due],
+				[14, [MISSED % 8], 1])
+		if error != "":
+			return error
+		_run(state, 1000, 1)
+		error = _expect("T11 seed %d lines after 14 ticks" % seed_value,
+				_tribute_lines(state), [MISSED % 8, PAID % 15])
+		if error != "":
+			return error
+	return ""

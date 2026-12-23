@@ -1,6 +1,5 @@
 extends RefCounted
-## Tests T1 to T6 of hub/specs/random-events.md.
-## T7 needs GameState and belongs to a later order.
+## Tests T1 to T7 of hub/specs/random-events.md.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const DAY := 5
@@ -184,6 +183,30 @@ func test_unknown_id_does_nothing() -> String:
 		var error := _expect("unknown id '%s' [amounts, log, rng.state]" % id,
 				[_amounts(stock), Array(events_log), rng.state],
 				[START, ["Day 4: earlier line"], state_before])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t7_inside_a_day() -> String:
+	# [seed, amounts, log]
+	var cases := [
+		[1, [51, 31, 21], []],
+		[24, [51, 32, 28], ["Day 2: Asteroid mining yields extra minerals!"]],
+		[4, [51, 26, 20], ["Day 2: Food riots in the lower sectors - biologics consumed."]],
+		[26, [48, 31, 21], ["Day 2: Equipment malfunction - materials needed for repairs."]],
+		[2, [52, 32, 20], ["Day 2: Merchant convoy arrives with trade opportunities."]],
+		[8, [53, 32, 22], ["Day 2: Heretic cell discovered in the manufacturing district."]],
+	]
+	for case in cases:
+		var rng := RandomNumberGenerator.new()
+		var state := GameState.new(rng)
+		state.tasks = []
+		# After construction, which makes draws.
+		rng.seed = case[0]
+		state.advance_tick()
+		var error := _expect("T7 seed %d [amounts, log]" % case[0],
+				[_amounts(state.resources), Array(state.events_log)], [case[1], case[2]])
 		if error != "":
 			return error
 	return ""
