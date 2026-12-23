@@ -153,6 +153,23 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.worker("planner-1", "planner").step(), "done")
         self.assertEqual([o["title"] for o in self.c.list()], ["plan the next step", "planned"])
 
+    def test_a_missing_program_is_named_in_the_note(self):
+        self.cfg["claude"] = ["no-such-program-xyz"]
+        self.c.submit("code", "x")
+        self.worker("builder-1", "builder").step()
+        o = self.order()
+        self.assertEqual((o["state"], o["failures"]), ("queued", 0))
+        self.assertIn("no-such-program-xyz", o["note"])
+
+    def test_preflight_lists_what_is_missing(self):
+        self.cfg["godot"] = "no-such-godot-xyz"
+        problems = self.worker("builder-1", "builder").preflight()
+        self.assertTrue(any("no-such-godot-xyz" in p and "FACTORY_GODOT" in p for p in problems), problems)
+        self.cfg["godot"] = sys.executable
+        self.cfg["claude"] = [sys.executable]
+        leftover = [p for p in self.worker("builder-1", "builder").preflight() if "'gh'" not in p]
+        self.assertEqual(leftover, [])
+
     def test_missing_claude_is_a_crash_not_a_failure(self):
         self.cfg["claude"] = [sys.executable, "-c", "import sys; sys.exit(3)"]
         self.c.submit("code", "x")

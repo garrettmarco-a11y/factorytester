@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -37,8 +38,23 @@ def load_config(path=None):
     return cfg
 
 
+def resolve(cmd):
+    """Swap the program name for its full path, or say plainly which program is missing.
+
+    On Windows this also finds .cmd and .bat launchers, which a bare name does not.
+    """
+    found = shutil.which(cmd[0])
+    if found is None:
+        raise RuntimeError("cannot find the program %r. Install it, or put its folder on the PATH, "
+                           "then open a new terminal." % cmd[0])
+    return [found, *cmd[1:]]
+
+
 def run(cmd, cwd, check=True, timeout=None, env=None):
     """Run a command, return (exit code, combined output)."""
+    if not os.path.isdir(cwd):
+        raise RuntimeError("the folder %s does not exist" % cwd)
+    cmd = resolve(cmd)
     p = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True, encoding="utf-8", errors="replace", timeout=timeout)
     if check and p.returncode != 0:
@@ -170,7 +186,7 @@ class Worker:
 
     def run_session(self, order):
         """Run one Claude session, sending heartbeats. Returns (ok, text, cost)."""
-        cmd = list(self.cfg["claude"]) + ["--max-budget-usd", str(self.cfg["max_budget_usd"])]
+        cmd = resolve(list(self.cfg["claude"]) + ["--max-budget-usd", str(self.cfg["max_budget_usd"])])
         env = {k: v for k, v in os.environ.items()
                if k not in ("GH_TOKEN", "GITHUB_TOKEN", "FACTORY_APP_ID", "FACTORY_APP_KEY")}
         proc = subprocess.Popen(cmd, cwd=self.clone, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -301,6 +317,22 @@ class Worker:
             return "crash", "GitHub did not merge #%s yet: %s" % (number, out), 0.0
         return "pass", "merged pull request #%s" % number, 0.0
 
+    def preflight(self):
+        """Everything this slot needs, checked before it claims an order. Returns a list of problems."""
+        problems = []
+        if not os.path.isdir(os.path.join(self.clone, ".git")):
+            problems.append("--clone %s is not a clone of the repository" % self.clone)
+        needed = ["git", "gh"]
+        if self.role != "integrator":
+            needed.append(self.cfg["claude"][0])
+        if self.role != "planner":
+            needed.append(self.cfg["godot"])
+        for program in needed:
+            if shutil.which(program) is None:
+                hint = " (set FACTORY_GODOT to the Godot console executable)" if program == self.cfg["godot"] else ""
+                problems.append("cannot find the program %r%s" % (program, hint))
+        return problems
+
     # -- the loop ------------------------------------------------------------
     def step(self):
         """Claim and work one order. Returns the order's new state, or None if the queue had nothing."""
@@ -342,6 +374,12 @@ def main(argv=None):
     auth = AppAuth.from_env(cfg["repo"])
     print("GitHub sign-in: %s" % ("app %s" % auth.identity()[0] if auth else "the gh login on this PC"))
     worker = Worker(a.worker, a.role, a.clone, cfg, Coordinator(a.db), hidden_checks=a.hidden_checks, auth=auth)
+    problems = worker.preflight()
+    if problems:
+        print("Not starting, because:")
+        for problem in problems:
+            print("  - " + problem)
+        return 1
     try:
         worker.loop(once=a.once)
     except KeyboardInterrupt:
