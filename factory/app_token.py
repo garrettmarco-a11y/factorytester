@@ -34,8 +34,11 @@ def _sign(message, key_path):
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import padding
     except ImportError:
-        p = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key_path],
-                           input=message, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            p = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key_path],
+                               input=message, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except FileNotFoundError:
+            raise RuntimeError("no signing tool found. Run: python -m pip install cryptography")
         if p.returncode != 0:
             raise RuntimeError("openssl could not sign with %s: %s" % (key_path, p.stderr.decode(errors="replace")))
         return p.stdout
