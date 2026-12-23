@@ -1,0 +1,26 @@
+{
+  "repo": "garrettmarco-a11y/factorytester",
+  "base_branch": "factory/main",
+  "git_user": "gmarcofactorybot",
+  "git_email": "gmarcofactorybot@users.noreply.github.com",
+  "godot": "godot",
+  "claude": ["claude", "-p", "--output-format", "json", "--permission-mode", "acceptEdits",
+             "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash",
+             "--disallowedTools", "Bash(git push:*)", "Bash(gh:*)"],
+  "max_budget_usd": 15,
+  "session_timeout_minutes": 60,
+  "heartbeat_seconds": 60,
+  "idle_seconds": 30,
+  "checks": [
+    ["{godot}", "--headless", "--import"],
+    ["{godot}", "--headless", "-s", "tests/run_tests.gd"],
+    ["{python}", "-m", "unittest", "discover", "-s", "factory", "-p", "test_*.py"]
+  ],
+  "banned_paths": [".github/", "hub/roles/", "factory/state/"],
+  "allowed_paths": {
+    "code": ["scenes/", "scripts/", "tests/", "assets/", "project.godot", "hub/ledger.md"],
+    "tool": ["factory/", "tools/", "tests/", "hub/ledger.md"],
+    "spec": ["hub/specs/", "hub/ledger.md"],
+    "game_session": ["hub/sessions/", "hub/ledger.md"]
+  }
+}
