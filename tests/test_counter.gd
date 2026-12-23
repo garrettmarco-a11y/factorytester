@@ -16,6 +16,16 @@ func test_add() -> String:
 	return "" if c.value == 5 else "expected 5, got %d" % c.value
 
 
+func test_subtract() -> String:
+	var c = CounterScript.new()
+	c.add(5)
+	c.subtract(2)
+	if c.value != 3:
+		return "expected 3, got %d" % c.value
+	c.subtract(4)
+	return "" if c.value == -1 else "expected -1, got %d" % c.value
+
+
 func test_reset() -> String:
 	var c = CounterScript.new()
 	c.add(7)
