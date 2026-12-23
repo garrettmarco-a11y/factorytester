@@ -1,0 +1,28 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/resources_tab.gd" id="1"]
+
+[node name="ResourcesTab" type="VBoxContainer"]
+theme_override_constants/separation = 10
+script = ExtResource("1")
+
+[node name="HeadingLabel" type="Label" parent="."]
+layout_mode = 2
+theme_type_variation = &"HeadingLabel"
+text = "RESOURCE STOCKPILES"
+horizontal_alignment = 1
+
+[node name="MaterialsLabel" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Materials:"
+
+[node name="BiologicsLabel" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Biologics:"
+
+[node name="MineralsLabel" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Minerals:"
