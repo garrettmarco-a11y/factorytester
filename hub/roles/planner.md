@@ -13,3 +13,4 @@ Before you plan, read `hub/gdd.md`, `hub/roadmap.md`, `hub/decisions.md`,
 - Orders in one plan must not need the same files, because they are built side by side.
 - Do not plan anything listed as not yet decided in `hub/decisions.md`. List what you left out, and why, in your reply above the json block.
 - You change no files.
+- When every acceptance line of the current stage is covered by merged orders, say so and give an empty list of orders. Do not start the next stage; the owner opens each stage.
