@@ -1,0 +1,46 @@
+class_name SimTask
+extends RefCounted
+## A piece of work in one governance area: its progress and who is assigned.
+## Spec: hub/specs/tasks.md, rules K1, K3 (required progress) and K6.
+
+var id: String
+var name: String
+## The governance area: 0 Logistics, 1 Security, 2 Intelligence.
+var area: int
+var progress: int = 0
+var required_progress: int = 10
+## The id of the assigned subordinate, or "" for nobody.
+var assigned_subordinate: String = ""
+var description: String = ""
+## Days needed for a duration-based task, or -1 for a skill-based one.
+var duration_ticks: int = -1
+
+## Read-only: worked out on each read, so assigning to it has no effect.
+var is_complete: bool:
+	get:
+		return progress >= required_progress
+
+## Read-only, like is_complete. At most 100.0.
+var completion_percentage: float:
+	get:
+		# The prototype divides by zero here; the spec's default is 100.0.
+		if required_progress == 0:
+			return 100.0
+		return minf(100.0, float(progress) / required_progress * 100.0)
+
+
+## A duration of 0 or more replaces p_required_progress.
+func _init(
+	p_id: String,
+	p_name: String,
+	p_area: int,
+	p_required_progress: int = 10,
+	p_description: String = "",
+	p_duration_ticks: int = -1,
+) -> void:
+	id = p_id
+	name = p_name
+	area = p_area
+	required_progress = p_duration_ticks if p_duration_ticks >= 0 else p_required_progress
+	description = p_description
+	duration_ticks = p_duration_ticks
