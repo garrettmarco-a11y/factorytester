@@ -3,8 +3,10 @@
 Read this first. Everything a session needs to start cold is in this folder.
 
 - `roles/<role>.md`: the rules for your role. Read yours before anything else.
+- `gdd.md`: the game design. `roadmap.md`: the stages and which one is current. `decisions.md`: what is settled and what is open.
+- `../reference/`: the Python prototype the Godot game is being rebuilt from. Read-only.
 - `specs/`: what the game should do. A spec is the authority for a code order.
-- `ledger.md`: one line per finished order, newest last.
+- `ledger/`: one file per finished order, written by the factory.
 - `orders/TEMPLATE.md`: the shape of an order.
 
 Rules for every role:

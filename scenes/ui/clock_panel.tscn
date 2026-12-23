@@ -1,0 +1,71 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/clock_panel.gd" id="1"]
+
+[node name="ClockPanel" type="HBoxContainer"]
+theme_override_constants/separation = 16
+script = ExtResource("1")
+
+[node name="Automation" type="VBoxContainer" parent="."]
+layout_mode = 2
+
+[node name="AutomationLabel" type="Label" parent="Automation"]
+layout_mode = 2
+text = "Automation:"
+horizontal_alignment = 1
+
+[node name="Buttons" type="HBoxContainer" parent="Automation"]
+layout_mode = 2
+
+[node name="PlayPauseButton" type="Button" parent="Automation/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+text = "Play"
+
+[node name="SlowButton" type="Button" parent="Automation/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Slow"
+
+[node name="NormalButton" type="Button" parent="Automation/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Normal"
+
+[node name="FastButton" type="Button" parent="Automation/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Fast"
+
+[node name="SpeedLabel" type="Label" parent="Automation"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Speed: Paused"
+horizontal_alignment = 1
+
+[node name="Manual" type="VBoxContainer" parent="."]
+layout_mode = 2
+
+[node name="ManualLabel" type="Label" parent="Manual"]
+layout_mode = 2
+text = "Manual:"
+horizontal_alignment = 1
+
+[node name="TickButton" type="Button" parent="Manual"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Single Tick"
+
+[node name="NewGameButton" type="Button" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "New Game"
+
+[connection signal="pressed" from="Automation/Buttons/PlayPauseButton" to="." method="_on_play_pause_button_pressed"]
+[connection signal="pressed" from="Automation/Buttons/SlowButton" to="." method="_on_slow_button_pressed"]
+[connection signal="pressed" from="Automation/Buttons/NormalButton" to="." method="_on_normal_button_pressed"]
+[connection signal="pressed" from="Automation/Buttons/FastButton" to="." method="_on_fast_button_pressed"]
+[connection signal="pressed" from="Manual/TickButton" to="." method="_on_tick_button_pressed"]
+[connection signal="pressed" from="NewGameButton" to="." method="_on_new_game_button_pressed"]

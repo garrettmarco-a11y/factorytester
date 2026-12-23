@@ -1,8 +1,13 @@
-# factorytester
+# Grimdark System Admin (factorytester)
 
-A Godot 4.8 project built by a "development factory": AI workers take orders
-from a queue, other AI workers try to prove the result wrong, and plain code
-decides what gets merged.
+A grimdark space-feudal administration simulation, being rebuilt in Godot 4.8
+from a Python prototype (`reference/`). The player governs a troubled hive city
+through subordinate agents, task assignments, resources, time, Imperial tribute
+and events. Design: `hub/gdd.md`. Plan: `hub/roadmap.md`.
+
+It is built by a "development factory": AI workers take orders from a queue,
+other AI workers try to prove the result wrong, and plain code decides what
+gets merged.
 
 ## Branches
 
@@ -27,7 +32,8 @@ pass or a message to fail.
 
 - `scenes/`, `scripts/`: the game.
 - `tests/`: Godot tests and the headless runner.
-- `hub/`: what a new AI session reads to start cold: role rules, specs, ledger.
+- `hub/`: what a new AI session reads to start cold: design, roadmap, decisions, role rules, specs, ledger.
+- `reference/`: the Python prototype. Read-only.
 - `factory/`: the coordinator (order queue). Its state in `factory/state/` is local and not committed.
 
 ## Running the factory
@@ -67,6 +73,18 @@ are not set, the worker falls back to whoever is logged in to `gh` on the PC.
    ```
    Add `--once` to work a single order and stop.
 5. Watch the queue with `python factory/coordinator.py list`.
+
+To keep the factory going without submitting each plan by hand, run autoplan in
+its own terminal while the workers (including a planner) are running:
+
+```
+python factory/autoplan.py --rounds 3 --budget 20 --hours 3
+```
+
+Each time the queue runs empty it submits the next plan order. It stops after
+the given number of planning rounds, dollars or hours, when an order is blocked,
+or when the planner finds nothing left in the current stage. It then prints a
+summary and the workers go idle until you run it again.
 
 A builder's work goes to an `order/<id>` branch and a pull request into
 `factory/main`. The verifier posts its verdict as a review there. The

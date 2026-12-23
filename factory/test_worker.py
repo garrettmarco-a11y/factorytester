@@ -23,7 +23,7 @@ if "is exactly `VERDICT: pass`" in prompt:
     open("scratch.txt", "w").write("verifier scribble")
     text = "Looked at it.\nVERDICT: " + ("fail" if mode == "reject" else "pass")
 elif "```json block" in prompt:
-    text = "Plan.\n```json\n" + json.dumps([{"type": "code", "title": "planned", "body": "b"}]) + "\n```"
+    text = "Plan.\n```json\n" + json.dumps([] if mode == "empty_plan" else [{"type": "code", "title": "planned", "body": "b"}]) + "\n```"
 else:
     os.makedirs("scripts", exist_ok=True)
     open("scripts/feature.gd", "w").write("extends Node\n" + ("BROKEN\n" if mode == "broken" else ""))
@@ -118,6 +118,7 @@ class WorkerTest(unittest.TestCase):
         out = subprocess.run(["git", "ls-tree", "-r", "--name-only", "factory/main"], cwd=self.bare,
                              stdout=subprocess.PIPE, text=True).stdout
         self.assertIn("scripts/feature.gd", out)
+        self.assertIn("hub/ledger/order-1.md", out)
         self.assertAlmostEqual(self.order()["cost_usd"], 3.0)
 
     def test_banned_file_fails_the_order_and_nothing_is_pushed(self):
@@ -152,6 +153,13 @@ class WorkerTest(unittest.TestCase):
         self.c.submit("plan", "plan the next step")
         self.assertEqual(self.worker("planner-1", "planner").step(), "done")
         self.assertEqual([o["title"] for o in self.c.list()], ["plan the next step", "planned"])
+
+    def test_an_empty_plan_passes_and_says_nothing_is_left(self):
+        os.environ["FAKE_MODE"] = "empty_plan"
+        self.c.submit("plan", "plan")
+        self.assertEqual(self.worker("planner-1", "planner").step(), "done")
+        self.assertTrue(self.order()["note"].startswith("no orders"))
+        self.assertEqual(len(self.c.list()), 1)
 
     def test_a_missing_program_is_named_in_the_note(self):
         self.cfg["claude"] = ["no-such-program-xyz"]

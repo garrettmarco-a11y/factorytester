@@ -16,11 +16,11 @@
     ["{godot}", "--headless", "-s", "tests/run_tests.gd"],
     ["{python}", "-m", "unittest", "discover", "-s", "factory", "-p", "test_*.py"]
   ],
-  "banned_paths": [".github/", "hub/roles/", "factory/state/"],
+  "banned_paths": [".github/", "hub/roles/", "factory/state/", "reference/", "hub/gdd.md", "hub/roadmap.md", "hub/decisions.md", "hub/ledger/"],
   "allowed_paths": {
-    "code": ["scenes/", "scripts/", "tests/", "assets/", "project.godot", "hub/ledger.md"],
-    "tool": ["factory/", "tools/", "tests/", "hub/ledger.md"],
-    "spec": ["hub/specs/", "hub/ledger.md"],
-    "game_session": ["hub/sessions/", "hub/ledger.md"]
+    "code": ["scenes/", "scripts/", "tests/", "assets/", "project.godot"],
+    "tool": ["factory/", "tools/", "tests/"],
+    "spec": ["hub/specs/"],
+    "game_session": ["hub/sessions/"]
   }
 }
