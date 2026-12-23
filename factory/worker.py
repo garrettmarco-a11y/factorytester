@@ -178,7 +178,8 @@ class Worker:
                          "is exactly `VERDICT: pass` or `VERDICT: fail`." % self.cfg["base_branch"])
         elif self.role == "planner":
             parts.append('End your reply with one ```json block holding a list of at most 10 orders, each '
-                         '{"type": "spec|code|tool|game_session", "title": "...", "body": "..."}.')
+                         '{"type": "spec|code|tool|game_session", "title": "...", "body": "..."}. '
+                         'If every acceptance line of the current stage is already met, give an empty list.')
         else:
             parts.append("Do not commit, push or open pull requests. Leave your changes in the working tree; "
                          "the factory commits them.")
@@ -291,6 +292,8 @@ class Worker:
             orders = json.loads(blocks[-1])
         except (IndexError, ValueError):
             return "fail", "the plan had no valid json block of orders", cost
+        if orders == []:
+            return "pass", "no orders: the planner found nothing left to plan in the current stage", cost
         added = []
         for o in orders[:10]:
             if isinstance(o, dict) and o.get("type") != "plan" and o.get("title"):
