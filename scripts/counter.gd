@@ -9,5 +9,9 @@ func add(amount: int) -> void:
 	value += amount
 
 
+func subtract(amount: int) -> void:
+	value -= amount
+
+
 func reset() -> void:
 	value = 0
