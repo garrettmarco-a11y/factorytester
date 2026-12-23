@@ -1,0 +1,365 @@
+extends RefCounted
+## Tests T17 to T22 from hub/specs/main-screen.md, under "Tasks" (rules M8 and
+## M9), and the edge cases that touch the Tasks tab.
+## Each method starting with "test_" returns "" to pass, or a message to fail.
+
+const TAB := preload("res://scenes/ui/tasks_tab.tscn")
+
+const SUBORDINATE_NAMES := ["Administrator Vex", "Strategos Korrath", "Courtier Illyana"]
+const TASK_NAMES := [
+	"Improve Mining Operations",
+	"Security Patrol Schedule",
+	"Noble Relations",
+	"Test Action: Administrative Audit",
+]
+const AUDIT := "Test Action: Administrative Audit"
+## Places in the boxes of a new game.
+const ILLYANA_INDEX := 2
+const AUDIT_INDEX := 3
+
+
+func _new_game() -> GameState:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	return GameState.new(rng)
+
+
+## Returns "" if both are equal, or a message starting with this label.
+func _expect(label: String, got: Variant, expected: Variant) -> String:
+	if got == expected:
+		return ""
+	return "%s: expected %s, got %s" % [label, expected, got]
+
+
+## The first message that is not empty, or "".
+func _first_error(errors: Array) -> String:
+	for error in errors:
+		if error != "":
+			return error
+	return ""
+
+
+## The texts of all labels under this node, from top to bottom.
+func _texts(node: Node) -> Array:
+	return node.find_children("*", "Label", true, false).map(
+		func(label: Node) -> String: return label.text)
+
+
+## The label texts of each entry in the list.
+func _entries(tab: Control) -> Array:
+	return tab.get_node("%List").get_children().map(_texts)
+
+
+func _choices(tab: Control, path: String) -> Array:
+	var box: OptionButton = tab.get_node(path)
+	return range(box.item_count).map(func(i: int) -> String: return box.get_item_text(i))
+
+
+func _selected(tab: Control) -> Array:
+	return [tab.get_node("%SubordinateBox").selected, tab.get_node("%TaskBox").selected]
+
+
+## Chooses an item the way a player does.
+func _choose(tab: Control, path: String, index: int) -> void:
+	var box: OptionButton = tab.get_node(path)
+	box.select(index)
+	box.item_selected.emit(index)
+
+
+## Presses Assign once and returns every signal sent, as [subordinate, task].
+func _press_assign(tab: Control) -> Array:
+	var got := []
+	var record := func(subordinate_id: String, task_id: String) -> void:
+		got.append([subordinate_id, task_id])
+	tab.assign_requested.connect(record)
+	tab.get_node("%AssignButton").pressed.emit()
+	tab.assign_requested.disconnect(record)
+	return got
+
+
+## Everything a refresh or a press could wrongly change, as one value.
+func _snapshot(game: GameState) -> Array:
+	var result := [game.rng.state, game.day, game.events_log.duplicate(), game.completed_tasks.size()]
+	for task in game.tasks:
+		result.append([task, task.id, task.name, task.area, task.progress, task.required_progress,
+			task.assigned_subordinate, task.description, task.duration_ticks])
+	for subordinate in game.subordinates:
+		result.append([subordinate, subordinate.id, subordinate.name, subordinate.current_task,
+			subordinate.need, subordinate.need_fulfilled, str(subordinate.logistics),
+			str(subordinate.security), str(subordinate.intelligence)])
+	return result
+
+
+func test_t17_new_game_list() -> String:
+	var tab: Control = TAB.instantiate()
+	tab.refresh(_new_game())
+	var error := _expect("T17", _entries(tab), [
+		["Improve Mining Operations (Logistics)", "0/15 (0.0%)",
+			"Description: Increase mineral extraction efficiency"],
+		["Security Patrol Schedule (Security)", "0/12 (0.0%)",
+			"Description: Organize patrols to maintain order"],
+		["Noble Relations (Intelligence)", "0/20 (0.0%)",
+			"Description: Gather intelligence on local noble houses"],
+		["Test Action: Administrative Audit (Intelligence)", "0/5 (0.0%)",
+			"Description: Development test: completes after exactly five simulation ticks."],
+	])
+	tab.free()
+	return error
+
+
+func test_t18_progress_and_assignment() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	tab.refresh(game)
+	game.tasks[0].progress = 10
+	game.tasks[1].progress = 1
+	game.tasks[3].progress = 4
+	game.assign_subordinate_to_task("illyana", "audit")
+	tab.refresh(game)
+
+	var entries := _entries(tab)
+	var error := _expect("T18: number of entries", entries.size(), 4)
+	if error == "":
+		error = _first_error([
+			_expect("T18: progress texts", entries.map(func(texts: Array) -> String: return texts[1]),
+				["10/15 (66.7%)", "1/12 (8.3%)", "0/20 (0.0%)", "4/5 (80.0%)"]),
+			_expect("T18: number of lines", entries.map(func(texts: Array) -> int: return texts.size()),
+				[3, 3, 3, 4]),
+			_expect("T18: audit entry", entries[3], [
+				"Test Action: Administrative Audit (Intelligence)",
+				"4/5 (80.0%)",
+				"Assigned to: Courtier Illyana",
+				"Description: Development test: completes after exactly five simulation ticks.",
+			]),
+		])
+	var bar_values := [66.7, 8.3, 0.0, 80.0]
+	for i in 4:
+		if error != "":
+			break
+		var bars := tab.get_node("%List").get_child(i).find_children("*", "ProgressBar", true, false)
+		error = _expect("T18: bars in entry %d" % i, bars.size(), 1)
+		if error != "":
+			break
+		var bar: ProgressBar = bars[0]
+		if absf(bar.value - bar_values[i]) > 0.1:
+			error = "T18: bar %d expected about %s, got %s" % [i, bar_values[i], bar.value]
+		elif bar.min_value != 0.0 or bar.max_value != 100.0 or bar.show_percentage:
+			error = "T18: bar %d must go from 0 to 100 without its own number" % i
+		elif not bar.get_parent() is HBoxContainer or _texts(bar.get_parent()) != [entries[i][1]]:
+			error = "T18: bar %d is not beside its progress text" % i
+	tab.free()
+	return error
+
+
+func test_t19_no_description() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	tab.refresh(game)
+	game.tasks[0].description = ""
+	tab.refresh(game)
+	var entries := _entries(tab)
+	var error := _first_error([
+		_expect("T19: number of entries", entries.size(), 4),
+		_expect("T19: mining entry", entries[0],
+			["Improve Mining Operations (Logistics)", "0/15 (0.0%)"]),
+	])
+	tab.free()
+	return error
+
+
+func test_t20_choices_and_nothing_chosen() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	var error := ""
+	for state in ["first refresh", "second refresh", "vex assigned to mining"]:
+		if state == "vex assigned to mining":
+			game.assign_subordinate_to_task("vex", "mining")
+		tab.refresh(game)
+		if error == "":
+			error = _first_error([
+				_expect("T20 (%s): selected" % state, _selected(tab), [-1, -1]),
+				_expect("T20 (%s): box texts" % state,
+					[tab.get_node("%SubordinateBox").text, tab.get_node("%TaskBox").text], ["", ""]),
+				_expect("T20 (%s): subordinates" % state,
+					_choices(tab, "%SubordinateBox"), SUBORDINATE_NAMES),
+				_expect("T20 (%s): tasks" % state, _choices(tab, "%TaskBox"), TASK_NAMES),
+			])
+	tab.free()
+	return error
+
+
+func test_t21_assign_sends_the_chosen_ids() -> String:
+	var tab: Control = TAB.instantiate()
+	tab.refresh(_new_game())
+	var error := _expect("T21: both empty", _press_assign(tab), [["", ""]])
+	_choose(tab, "%SubordinateBox", ILLYANA_INDEX)
+	if error == "":
+		error = _expect("T21: subordinate only", _press_assign(tab), [["illyana", ""]])
+	_choose(tab, "%TaskBox", AUDIT_INDEX)
+	if error == "":
+		error = _expect("T21: both chosen", _press_assign(tab), [["illyana", "audit"]])
+	tab.free()
+	return error
+
+
+func test_t21_task_only() -> String:
+	var tab: Control = TAB.instantiate()
+	tab.refresh(_new_game())
+	_choose(tab, "%TaskBox", AUDIT_INDEX)
+	var error := _expect("T21: task only", _press_assign(tab), [["", "audit"]])
+	tab.free()
+	return error
+
+
+func test_t22_choices_survive() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	tab.refresh(game)
+	_choose(tab, "%SubordinateBox", ILLYANA_INDEX)
+	_choose(tab, "%TaskBox", AUDIT_INDEX)
+	var subordinate_box: OptionButton = tab.get_node("%SubordinateBox")
+	var task_box: OptionButton = tab.get_node("%TaskBox")
+
+	tab.refresh(game)
+	var error := _first_error([
+		_expect("T22 (refresh): selected", _selected(tab), [ILLYANA_INDEX, AUDIT_INDEX]),
+		_expect("T22 (refresh): box texts", [subordinate_box.text, task_box.text],
+			["Courtier Illyana", AUDIT]),
+	])
+
+	game.assign_subordinate_to_task("illyana", "audit")
+	for i in 5:
+		game.advance_tick()
+	# Twice, as the name must also survive a refresh in which it was missing.
+	for i in 2:
+		tab.refresh(game)
+		if error == "":
+			error = _first_error([
+				_expect("T22 (finished): tasks", _choices(tab, "%TaskBox"), TASK_NAMES.slice(0, 3)),
+				_expect("T22 (finished): entries", _entries(tab).size(), 3),
+				_expect("T22 (finished): selected", _selected(tab), [ILLYANA_INDEX, -1]),
+				_expect("T22 (finished): task box text", task_box.text, AUDIT),
+				_expect("T22 (finished): Assign", _press_assign(tab), [["illyana", "audit"]]),
+			])
+
+	tab.refresh(_new_game())
+	if error == "":
+		error = _first_error([
+			_expect("T22 (new game): tasks", _choices(tab, "%TaskBox"), TASK_NAMES),
+			_expect("T22 (new game): selected", _selected(tab), [ILLYANA_INDEX, AUDIT_INDEX]),
+			_expect("T22 (new game): task box text", task_box.text, AUDIT),
+			_expect("T22 (new game): Assign", _press_assign(tab), [["illyana", "audit"]]),
+		])
+	tab.free()
+	return error
+
+
+## The choice is kept by id, not by its place in the box.
+func test_t22_choice_follows_its_id() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	tab.refresh(game)
+	_choose(tab, "%TaskBox", AUDIT_INDEX)
+	game.tasks.remove_at(0)
+	tab.refresh(game)
+	var error := _first_error([
+		_expect("T22 (moved): selected", tab.get_node("%TaskBox").selected, AUDIT_INDEX - 1),
+		_expect("T22 (moved): text", tab.get_node("%TaskBox").text, AUDIT),
+	])
+	tab.free()
+	return error
+
+
+func test_m9_one_signal_per_press_after_refreshes() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	var got := []
+	tab.assign_requested.connect(
+		func(subordinate_id: String, task_id: String) -> void: got.append([subordinate_id, task_id]))
+	tab.refresh(game)
+	_choose(tab, "%SubordinateBox", 0)
+	_choose(tab, "%TaskBox", 0)
+	var error := ""
+	for press in range(1, 4):
+		tab.refresh(game)
+		tab.refresh(game)
+		if error == "":
+			error = _expect("M9: signals before press %d" % press, got.size(), press - 1)
+		tab.get_node("%AssignButton").pressed.emit()
+		if error == "":
+			error = _expect("M9: signals after press %d" % press, got.size(), press)
+	if error == "":
+		error = _expect("M9: ids sent", got, [["vex", "mining"], ["vex", "mining"], ["vex", "mining"]])
+	tab.free()
+	return error
+
+
+func test_edge_unknown_subordinate_id() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	game.tasks[0].assigned_subordinate = "ghost"
+	tab.refresh(game)
+	var error := _expect("Edge case, unknown id", _entries(tab)[0][2], "Assigned to: ghost")
+	tab.free()
+	return error
+
+
+func test_edge_no_subordinates_and_no_tasks() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	# From full to empty, so nothing may be left over.
+	tab.refresh(game)
+	game.subordinates.clear()
+	game.tasks.clear()
+	tab.refresh(game)
+	var error := _first_error([
+		_expect("Edge case, empty: entries", _entries(tab), []),
+		_expect("Edge case, empty: subordinates", _choices(tab, "%SubordinateBox"), []),
+		_expect("Edge case, empty: tasks", _choices(tab, "%TaskBox"), []),
+		_expect("Edge case, empty: selected", _selected(tab), [-1, -1]),
+		_expect("Edge case, empty: Assign", _press_assign(tab), [["", ""]]),
+	])
+	tab.free()
+	return error
+
+
+func test_m8_m9_fixed_texts_and_layout() -> String:
+	var tab: Control = TAB.instantiate()
+	tab.refresh(_new_game())
+	var subordinate_box: Node = tab.get_node("%SubordinateBox")
+	var task_box: Node = tab.get_node("%TaskBox")
+	var assign_button: Button = tab.get_node("%AssignButton")
+	var row := subordinate_box.get_parent()
+	var heading: Label = tab.get_child(0)
+	var name_label: Node = tab.get_node("%List").find_children("*", "Label", true, false)[0]
+	var parts := row.get_children().map(
+		func(node: Node) -> Variant: return node.text if node is Label else node)
+	var error := _first_error([
+		_expect("M8: heading", heading.text, "ACTIVE TASKS"),
+		_expect("M8: heading style", heading.theme_type_variation, &"HeadingLabel"),
+		_expect("M8: name style", name_label.theme_type_variation, &"NameLabel"),
+		_expect("M9: row", parts, ["Assign Task:", subordinate_box, "to", task_box, assign_button]),
+		_expect("M9: button", assign_button.text, "Assign"),
+		_expect("M8: the row is below the heading", row.get_index(), 1),
+		_expect("M8: the list scrolls", tab.get_node("%List").get_parent() is ScrollContainer, true),
+		_expect("M8: the list is below the row", tab.get_node("%List").get_parent().get_index(), 2),
+	])
+	tab.free()
+	return error
+
+
+func test_m1_the_game_is_only_read() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	game.assign_subordinate_to_task("vex", "mining")
+	var before := _snapshot(game)
+	tab.refresh(game)
+	var error := _expect("M1: after refresh", _snapshot(game), before)
+	_choose(tab, "%SubordinateBox", ILLYANA_INDEX)
+	_choose(tab, "%TaskBox", AUDIT_INDEX)
+	_press_assign(tab)
+	tab.refresh(game)
+	if error == "":
+		error = _expect("M1: after Assign", _snapshot(game), before)
+	tab.free()
+	return error
