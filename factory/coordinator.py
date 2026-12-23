@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Factory coordinator: one order queue in SQLite.
+
+Plain code, no AI. Workers call it to claim an order, send heartbeats while
+they work, and report the result. State lives in factory/state/queue.db,
+which is local to the PC that runs the factory and is not committed.
+
+Usage:
+  python factory/coordinator.py submit --type code --title "..." --body "..."
+  python factory/coordinator.py claim --worker builder-1 --role builder
+  python factory/coordinator.py heartbeat --order 1 --worker builder-1
+  python factory/coordinator.py report --order 1 --worker builder-1 --result pass
+  python factory/coordinator.py unblock --order 1 --note "..."
+  python factory/coordinator.py cancel --order 1
+  python factory/coordinator.py list
+"""
+import argparse
+import json
+import os
+import sqlite3
+import sys
+import time
+
+LEASE_SECONDS = 5 * 60
+MAX_ATTEMPTS = 3
+DEFAULT_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "queue.db")
+
+# The stages each order type passes through, and the role that works each one.
+PIPELINES = {
+    "plan": ["planner"],
+    "spec": ["analyst", "verifier", "integrator"],
+    "code": ["builder", "verifier", "integrator"],
+    "tool": ["builder", "verifier", "integrator"],
+    "game_session": ["player", "verifier", "integrator"],
+}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    branch TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'queued',
+    stage INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
+    worker TEXT,
+    lease_until REAL,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL,
+    at REAL NOT NULL,
+    worker TEXT,
+    kind TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT ''
+);
+"""
+
+
+class Coordinator:
+    def __init__(self, path=DEFAULT_DB, now=time.time):
+        if path != ":memory:":
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        self.db = sqlite3.connect(path, timeout=30, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+        self.now = now
+
+    # -- helpers ---------------------------------------------------------
+    def _event(self, order_id, worker, kind, detail=""):
+        self.db.execute(
+            "INSERT INTO events (order_id, at, worker, kind, detail) VALUES (?,?,?,?,?)",
+            (order_id, self.now(), worker, kind, detail),
+        )
+
+    def _get(self, order_id):
+        row = self.db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        if row is None:
+            raise KeyError("no order %s" % order_id)
+        return row
+
+    def _expire_leases(self):
+        """A lost lease puts the order back in the queue without costing an attempt."""
+        rows = self.db.execute(
+            "SELECT id, worker FROM orders WHERE state='running' AND lease_until < ?",
+            (self.now(),),
+        ).fetchall()
+        for row in rows:
+            self.db.execute(
+                "UPDATE orders SET state='queued', worker=NULL, lease_until=NULL, updated_at=? WHERE id=?",
+                (self.now(), row["id"]),
+            )
+            self._event(row["id"], row["worker"], "lease_lost")
+
+    # -- operations ------------------------------------------------------
+    def submit(self, type, title, body=""):
+        if type not in PIPELINES:
+            raise ValueError("unknown order type %r (known: %s)" % (type, ", ".join(PIPELINES)))
+        t = self.now()
+        cur = self.db.execute(
+            "INSERT INTO orders (type, title, body, created_at, updated_at) VALUES (?,?,?,?,?)",
+            (type, title, body, t, t),
+        )
+        order_id = cur.lastrowid
+        self.db.execute("UPDATE orders SET branch=? WHERE id=?", ("order/%d" % order_id, order_id))
+        self._event(order_id, None, "submitted")
+        return order_id
+
+    def claim(self, worker, role):
+        """Give the oldest queued order whose current stage needs this role, or None."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self._expire_leases()
+            rows = self.db.execute("SELECT * FROM orders WHERE state='queued' ORDER BY id").fetchall()
+            for row in rows:
+                if PIPELINES[row["type"]][row["stage"]] != role:
+                    continue
+                self.db.execute(
+                    "UPDATE orders SET state='running', worker=?, lease_until=?, updated_at=? WHERE id=?",
+                    (worker, self.now() + LEASE_SECONDS, self.now(), row["id"]),
+                )
+                self._event(row["id"], worker, "claimed", role)
+                self.db.execute("COMMIT")
+                return dict(self._get(row["id"]))
+            self.db.execute("COMMIT")
+            return None
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
+
+    def heartbeat(self, order_id, worker):
+        """Extend the lease. False means the lease is lost and the worker must stop."""
+        row = self._get(order_id)
+        if row["state"] != "running" or row["worker"] != worker or row["lease_until"] < self.now():
+            return False
+        self.db.execute(
+            "UPDATE orders SET lease_until=?, updated_at=? WHERE id=?",
+            (self.now() + LEASE_SECONDS, self.now(), order_id),
+        )
+        return True
+
+    def report(self, order_id, worker, result, note="", cost_usd=0.0):
+        """result: pass, fail (costs an attempt) or crash (costs nothing)."""
+        if result not in ("pass", "fail", "crash"):
+            raise ValueError("result must be pass, fail or crash")
+        row = self._get(order_id)
+        if row["state"] != "running" or row["worker"] != worker:
+            raise RuntimeError("order %s is not held by %s" % (order_id, worker))
+        stages = PIPELINES[row["type"]]
+        state, stage, failures = "queued", row["stage"], row["failures"]
+        if result == "pass":
+            if stage + 1 >= len(stages):
+                state = "done"
+            else:
+                stage += 1
+        elif result == "fail":
+            failures += 1
+            stage = 0  # back to the maker, with the reasons in the note
+            if failures >= MAX_ATTEMPTS:
+                state = "blocked"
+        self.db.execute(
+            "UPDATE orders SET state=?, stage=?, failures=?, worker=NULL, lease_until=NULL,"
+            " cost_usd=cost_usd+?, note=?, updated_at=? WHERE id=?",
+            (state, stage, failures, cost_usd, note, self.now(), order_id),
+        )
+        self._event(order_id, worker, result, note)
+        return state
+
+    def unblock(self, order_id, note=""):
+        row = self._get(order_id)
+        if row["state"] != "blocked":
+            raise RuntimeError("order %s is not blocked" % order_id)
+        self.db.execute(
+            "UPDATE orders SET state='queued', failures=0, note=?, updated_at=? WHERE id=?",
+            (note, self.now(), order_id),
+        )
+        self._event(order_id, None, "unblocked", note)
+
+    def cancel(self, order_id):
+        row = self._get(order_id)
+        if row["state"] == "done":
+            raise RuntimeError("order %s is already done" % order_id)
+        self.db.execute(
+            "UPDATE orders SET state='cancelled', worker=NULL, lease_until=NULL, updated_at=? WHERE id=?",
+            (self.now(), order_id),
+        )
+        self._event(order_id, None, "cancelled")
+
+    def list(self):
+        self._expire_leases()
+        return [dict(r) for r in self.db.execute("SELECT * FROM orders ORDER BY id")]
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Factory order queue")
+    p.add_argument("--db", default=DEFAULT_DB)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("submit")
+    s.add_argument("--type", required=True, choices=sorted(PIPELINES))
+    s.add_argument("--title", required=True)
+    s.add_argument("--body", default="")
+    s = sub.add_parser("claim")
+    s.add_argument("--worker", required=True)
+    s.add_argument("--role", required=True)
+    s = sub.add_parser("heartbeat")
+    s.add_argument("--order", type=int, required=True)
+    s.add_argument("--worker", required=True)
+    s = sub.add_parser("report")
+    s.add_argument("--order", type=int, required=True)
+    s.add_argument("--worker", required=True)
+    s.add_argument("--result", required=True, choices=["pass", "fail", "crash"])
+    s.add_argument("--note", default="")
+    s.add_argument("--cost", type=float, default=0.0)
+    s = sub.add_parser("unblock")
+    s.add_argument("--order", type=int, required=True)
+    s.add_argument("--note", default="")
+    s = sub.add_parser("cancel")
+    s.add_argument("--order", type=int, required=True)
+    sub.add_parser("list")
+    a = p.parse_args(argv)
+
+    c = Coordinator(a.db)
+    if a.cmd == "submit":
+        print(json.dumps({"order": c.submit(a.type, a.title, a.body)}))
+    elif a.cmd == "claim":
+        print(json.dumps(c.claim(a.worker, a.role)))
+    elif a.cmd == "heartbeat":
+        ok = c.heartbeat(a.order, a.worker)
+        print(json.dumps({"lease": ok}))
+        return 0 if ok else 2
+    elif a.cmd == "report":
+        print(json.dumps({"state": c.report(a.order, a.worker, a.result, a.note, a.cost)}))
+    elif a.cmd == "unblock":
+        c.unblock(a.order, a.note)
+    elif a.cmd == "cancel":
+        c.cancel(a.order)
+    elif a.cmd == "list":
+        for o in c.list():
+            stage = PIPELINES[o["type"]][o["stage"]]
+            print("%4d  %-9s %-12s %-10s fails=%d  $%.2f  %s" % (
+                o["id"], o["state"], o["type"], stage, o["failures"], o["cost_usd"], o["title"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
