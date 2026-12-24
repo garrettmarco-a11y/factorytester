@@ -36,6 +36,12 @@ var need: String
 var need_fulfilled: bool = false
 ## The id of the assigned task, or "" for none.
 var current_task: String = ""
+## Days until they can be assigned again. 0 when uninjured.
+var injured_days: int = 0
+## Read-only: worked out from injured_days on each read.
+var is_injured: bool:
+	get:
+		return injured_days > 0
 
 
 func _init(
@@ -102,6 +108,18 @@ func get_stat(area: int) -> DicePool:
 func roll_for_area(area: int, rng: RandomNumberGenerator) -> int:
 	var bonus := NEED_BONUS if need_fulfilled else 0
 	return get_stat(area).roll(rng) + bonus
+
+
+## Starts the full count of days again, even if already injured. The caller takes
+## them off their task, because the task holds their id too.
+func injure() -> void:
+	injured_days = Balance.INJURY_DAYS
+
+
+## One day of recovery. Does nothing when uninjured.
+func recover_one_day() -> void:
+	if injured_days > 0:
+		injured_days -= 1
 
 
 static func _draw_die(rng: RandomNumberGenerator) -> int:

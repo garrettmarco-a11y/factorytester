@@ -1,5 +1,5 @@
 extends VBoxContainer
-## Lists the subordinates: name and current task, dice pools, and need.
+## Lists the subordinates: name and injury or current task, dice pools, and need.
 ## It never changes the game.
 ## Spec: hub/specs/main-screen.md, rule M7
 
@@ -19,7 +19,10 @@ func _make_entry(subordinate: Subordinate, tasks: Array[SimTask]) -> VBoxContain
 	var entry := VBoxContainer.new()
 
 	var name_text := subordinate.name
-	if subordinate.current_task != "":
+	if subordinate.injured_days > 0:
+		var unit := "day" if subordinate.injured_days == 1 else "days"
+		name_text += " (Injured: %d %s)" % [subordinate.injured_days, unit]
+	elif subordinate.current_task != "":
 		name_text += " (Working on: %s)" % _task_name(subordinate.current_task, tasks)
 	_add_line(entry, name_text).theme_type_variation = &"NameLabel"
 

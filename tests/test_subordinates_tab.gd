@@ -1,6 +1,6 @@
 extends RefCounted
-## Tests T15 and T16 from hub/specs/main-screen.md, under "Subordinates", and the
-## other parts of rule M7.
+## Tests T15, T16 and T47 from hub/specs/main-screen.md, under "Subordinates", and
+## the other parts of rule M7.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const TAB := preload("res://scenes/ui/subordinates_tab.tscn")
@@ -95,6 +95,51 @@ func test_t16_second_refresh_shows_task_and_fulfilled_needs() -> String:
 	expected[2][0] = "Courtier Illyana (Working on: Test Action: Administrative Audit)"
 	expected[2][2] = "Need: Luxurious quarters (fulfilled)"
 	return _compare("T16", got, expected)
+
+
+func test_t47_injured() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _seed_2_game()
+	var korrath := game.subordinates[1]
+	var rows := [
+		[3, "Strategos Korrath (Injured: 3 days)"],
+		[2, "Strategos Korrath (Injured: 2 days)"],
+		[1, "Strategos Korrath (Injured: 1 day)"],
+		[0, "Strategos Korrath"],
+	]
+	var error := ""
+	for row: Array in rows:
+		korrath.injured_days = row[0]
+		tab.refresh(game)
+		var expected := T15_TEXTS.duplicate(true)
+		expected[1][0] = row[1]
+		if error == "":
+			error = _compare("T47, injured_days %d" % row[0], _texts(tab), expected)
+		if error == "":
+			error = _compare("T47, injured_days after refresh", korrath.injured_days, row[0])
+	tab.free()
+	return error
+
+
+func test_t47_injury_hides_a_task() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _seed_2_game()
+	game.subordinates[1].injured_days = 1
+	game.subordinates[1].current_task = "quota"
+	var assigned := game.assign_subordinate_to_task("vex", "quota")
+	tab.refresh(game)
+	var got := _texts(tab)
+	tab.free()
+
+	if not assigned:
+		return "T47: the assignment of vex was refused"
+	var expected := T15_TEXTS.duplicate(true)
+	expected[0][0] = "Administrator Vex (Working on: Foundry Quota)"
+	expected[1][0] = "Strategos Korrath (Injured: 1 day)"
+	var error := _compare("T47, injury and task", got, expected)
+	if error == "":
+		error = _compare("T47, injured_days after refresh", game.subordinates[1].injured_days, 1)
+	return error
 
 
 func test_m7_working_on_goes_away_when_the_task_completes() -> String:
