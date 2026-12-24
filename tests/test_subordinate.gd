@@ -1,5 +1,5 @@
 extends RefCounted
-## Tests T1 to T9 and T11 to T15 from hub/specs/subordinates.md. T10 is checked by
+## Tests T1 to T9 and T11 to T18 from hub/specs/subordinates.md. T10 is checked by
 ## reading.
 ## Where the spec constructs GameState with a seed, T3 to T5 call
 ## Subordinate.generate_starting with a generator that has that seed.
@@ -287,4 +287,135 @@ func test_t15_no_lasting_harm() -> String:
 			return "T15 %s: expected roll and next draw [15, 790], got %s" % [step, rolled]
 	if sub.is_injured:
 		return "T15: still injured after three days of recovery"
+	return ""
+
+
+## The spec's setup for T16 to T18. The next tick is day 10. The test makes its
+## assignments and then sets the seed.
+func _whole_days_state() -> GameState:
+	var state := GameState.new(RandomNumberGenerator.new())
+	state.subordinates = [
+		Subordinate.new("agent", "Test Administrator", _pool([D6]), _pool([D6]), _pool([D6])),
+		Subordinate.new("second", "Second Administrator", _pool([D10]), _pool([D10]), _pool([D10])),
+	]
+	state.tasks = []
+	state.add_task("watch", "Watch", SECURITY, 10, "", 20)
+	state.add_task("drill", "Drill", SECURITY, 10, "", 20)
+	state.day = 9
+	state.tribute.days_until_due = 100
+	return state
+
+
+## What the threat step does to someone a riot injures.
+func _injure_by_hand(state: GameState, subordinate: Subordinate) -> void:
+	for task in state.tasks:
+		if task.id == subordinate.current_task:
+			task.assigned_subordinates.erase(subordinate.id)
+	subordinate.current_task = ""
+	subordinate.injure()
+
+
+func test_t16_an_injury_over_whole_days() -> String:
+	var state := _whole_days_state()
+	var agent := state.subordinates[0]
+	var watch := state.tasks[0]
+	if not state.assign_subordinate_to_task("agent", "watch"):
+		return "T16: assigning agent to watch was refused"
+	state.rng.seed = 21
+	# After each day: day, injured_days, is_injured, progress of watch, and what
+	# assigning agent to watch returns. It is not tried after day 14.
+	for row: Array in [
+		[10, 3, true, 1, false],
+		[11, 2, true, 1, false],
+		[12, 1, true, 1, false],
+		[13, 0, false, 1, true],
+		[14, 0, false, 2],
+	]:
+		state.advance_tick()
+		if state.day == 10:
+			_injure_by_hand(state, agent)
+		var actual := [state.day, agent.injured_days, agent.is_injured, watch.progress]
+		if row.size() > 4:
+			actual.append(state.assign_subordinate_to_task("agent", "watch"))
+		if actual != row:
+			return "T16: expected %s, got %s" % [row, actual]
+		var expected_task := "" if row[2] else "watch"
+		if agent.current_task != expected_task:
+			return "T16 day %d: expected current_task '%s', got '%s'" % [
+				state.day, expected_task, agent.current_task
+			]
+	var expected_log := [
+		"Day 10: Test Administrator made 1 progress on Watch",
+		"Day 14: Test Administrator made 1 progress on Watch",
+	]
+	if Array(state.events_log) != expected_log:
+		return "T16 log: expected %s, got %s" % [expected_log, state.events_log]
+	return ""
+
+
+func test_t17_two_overlapping_injuries_over_whole_days() -> String:
+	var state := _whole_days_state()
+	var agent := state.subordinates[0]
+	var second := state.subordinates[1]
+	if not (
+		state.assign_subordinate_to_task("agent", "watch")
+		and state.assign_subordinate_to_task("second", "drill")
+	):
+		return "T17: an assignment at the start was refused"
+	state.rng.seed = 21
+	# After each day: day, injured_days of agent, progress of watch, injured_days
+	# of second, progress of drill.
+	for row: Array in [
+		[10, 3, 1, 0, 1],
+		[11, 2, 1, 3, 2],
+		[12, 1, 1, 2, 2],
+		[13, 0, 1, 1, 2],
+		[14, 0, 2, 0, 2],
+		[15, 0, 3, 0, 3],
+	]:
+		state.advance_tick()
+		if state.day == 10:
+			_injure_by_hand(state, agent)
+		elif state.day == 11:
+			_injure_by_hand(state, second)
+		var actual := [
+			state.day, agent.injured_days, state.tasks[0].progress,
+			second.injured_days, state.tasks[1].progress,
+		]
+		if actual != row:
+			return "T17: expected %s, got %s" % [row, actual]
+		if state.day == 13 and not state.assign_subordinate_to_task("agent", "watch"):
+			return "T17 day 13: assigning agent to watch was refused"
+		if state.day == 14 and not state.assign_subordinate_to_task("second", "drill"):
+			return "T17 day 14: assigning second to drill was refused"
+	var expected_log := [
+		"Day 10: Test Administrator made 1 progress on Watch",
+		"Day 10: Second Administrator made 1 progress on Drill",
+		"Day 11: Second Administrator made 1 progress on Drill",
+		"Day 14: Test Administrator made 1 progress on Watch",
+		"Day 15: Test Administrator made 1 progress on Watch",
+		"Day 15: Second Administrator made 1 progress on Drill",
+	]
+	if Array(state.events_log) != expected_log:
+		return "T17 log: expected %s, got %s" % [expected_log, state.events_log]
+	return ""
+
+
+func test_t18_the_game_ends_during_an_injury() -> String:
+	# The spec says "with any seed".
+	for seed_value in range(1, 21):
+		var state := _whole_days_state()
+		var agent := state.subordinates[0]
+		state.resources.biologics = 0
+		state.population.hungry_days = 2
+		agent.injure()
+		state.rng.seed = seed_value
+		for tick in [1, 2]:
+			state.advance_tick()
+			var actual := [state.game_over_cause(), state.day, agent.injured_days]
+			var expected := [GameState.GameOverCause.FAMINE, 10, 2]
+			if actual != expected:
+				return "T18 seed %d, tick %d: expected [cause, day, injured_days] %s, got %s" % [
+					seed_value, tick, expected, actual
+				]
 	return ""

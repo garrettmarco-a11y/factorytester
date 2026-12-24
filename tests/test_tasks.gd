@@ -1,7 +1,6 @@
 extends RefCounted
-## The five prototype tests and T1 to T21, T23 to T38, T40, T41, T43 to T47 and
-## T49 to T51 of hub/specs/tasks.md. T22 is checked by reading the code. T39, T42,
-## T48 and T52 to T54 are not written yet.
+## The five prototype tests and T1 to T21 and T23 to T54 of hub/specs/tasks.md.
+## T22 is checked by reading the code.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const LOGISTICS := Subordinate.GovernanceArea.LOGISTICS
@@ -93,7 +92,7 @@ func _amounts(state: GameState) -> Array:
 func _snapshot(state: GameState) -> Array:
 	var result := [state.day, state.rng.state, Array(state.events_log.duplicate()), _amounts(state)]
 	for subordinate in state.subordinates:
-		result.append([subordinate.id, subordinate.current_task])
+		result.append([subordinate.id, subordinate.current_task, subordinate.injured_days])
 	for list: Array[SimTask] in [state.tasks, state.completed_tasks]:
 		result.append("list")
 		for task in list:
@@ -960,15 +959,21 @@ func test_t38_a_paying_task_with_zero_required() -> String:
 
 # The response task, moving and the freeze.
 
-## The spec's "Response setup": the starting list, the second and third
-## subordinates, and the threat that forms with this seed, by default a small gang
-## raid. Its task is in place 3. It is day 2, so the next tick is day 3.
-func _response_state(threat_seed: int = 63) -> GameState:
+## The first two steps of the spec's "Response setup": the starting list, the
+## second and third subordinates, and the threat that forms with this seed. Its
+## task is in place 3. It is day 2, so the next tick is day 3.
+func _formed_state(threat_seed: int) -> GameState:
 	var state := _starting_list_state()
 	_add_second(state)
 	_add_third(state)
 	state.rng.seed = threat_seed
 	state.advance_tick()
+	return state
+
+
+## The whole "Response setup", by default with a small gang raid.
+func _response_state(threat_seed: int = 63) -> GameState:
+	var state := _formed_state(threat_seed)
 	state.resources.materials = 100
 	state.resources.biologics = 100
 	state.resources.minerals = 20
@@ -993,6 +998,52 @@ func _work(state: GameState) -> Array:
 
 func _current_tasks(state: GameState) -> Array:
 	return state.subordinates.map(func(each: Subordinate) -> String: return each.current_task)
+
+
+func test_t39_the_response_task() -> String:
+	var gang := ["Stop the Gang Raid",
+			"Hunt down the underhive gang before it raids the Biologics stores"]
+	var bandits := ["Stop the Bandit Raid",
+			"Drive off the outland bandits before they raid the Materials stores"]
+	var riot := ["Put Down the Riot", "Restore order in the streets"]
+	# Seed, kind, whether it is large, name and description.
+	for row: Array in [
+		[63, Threat.Kind.GANG_RAID, false, gang],
+		[24, Threat.Kind.GANG_RAID, true, gang],
+		[85, Threat.Kind.BANDIT_RAID, false, bandits],
+		[2, Threat.Kind.BANDIT_RAID, true, bandits],
+		[18, Threat.Kind.RIOT, false, riot],
+		[480, Threat.Kind.RIOT, true, riot],
+	]:
+		var label := "T39 seed %d" % row[0]
+		var state := _formed_state(row[0])
+		if state.threat == null:
+			return label + ": no threat formed"
+		var error := _expect_all([
+			[label + " [kind, is_large]", [state.threat.kind, state.threat.is_large], [row[1], row[2]]],
+			[label + " tasks", _ids(state.tasks), ["quota", "harvest", "audit", "response"]],
+			[label + " is_response", state.tasks.map(func(each: SimTask) -> bool: return each.is_response),
+					[false, false, false, true]],
+			[label + " completed_tasks", _ids(state.completed_tasks), []],
+		])
+		if error != "":
+			return error
+		var task := state.tasks[3]
+		error = _expect_all([
+			[label + " name", task.name, row[3][0]],
+			[label + " description", task.description, row[3][1]],
+			[label + " area", task.area, SECURITY],
+			[label + " required_progress", task.required_progress,
+					Balance.RESPONSE_PROGRESS_LARGE if row[2] else Balance.RESPONSE_PROGRESS_SMALL],
+			[label + " progress", task.progress, 0],
+			[label + " assigned_subordinates", task.assigned_subordinates, []],
+			[label + " duration_ticks", task.duration_ticks, -1],
+			[label + " payout_type", task.payout_type, -1],
+			[label + " payout_amount", task.payout_amount, 0],
+		])
+		if error != "":
+			return error
+	return ""
 
 
 func test_t40_one_two_and_three_workers() -> String:
@@ -1080,6 +1131,37 @@ func test_t41_finished_with_nobody_or_somebody_still_to_come() -> String:
 		if error != "":
 			return error
 	return ""
+
+
+func test_t42_a_riot_is_put_down() -> String:
+	var state := _response_state(18)
+	state.threat.days_left = 0
+	state.threat.riot_days = 2
+	var response := state.tasks[3]
+	response.progress = 8
+	var error := _assign_all(state, ["agent", "second"], "response")
+	if error != "":
+		return "T42: " + error
+	state.advance_tick()
+	error = _expect_all([
+		["T42 log", Array(state.events_log), [
+			"Day 3: Test Administrator made 4 progress on Put Down the Riot",
+			"Day 3: Task 'Put Down the Riot' completed!",
+			"Day 3: The small riot was put down after 2 days.",
+		]],
+		["T42 tasks", _ids(state.tasks), ["quota", "harvest", "audit"]],
+		["T42 completed_tasks", _ids(state.completed_tasks), []],
+		["T42 threat is null", state.threat == null, true],
+	])
+	if error == "":
+		error = _expect_freed("T42", state, response)
+	if error != "":
+		return error
+	return _expect_all([
+		["T42 agent to response", state.assign_subordinate_to_task("agent", "response"), false],
+		["T42 agent to quota", state.assign_subordinate_to_task("agent", "quota"), true],
+		["T42 Next", _next(state), 52],
+	])
 
 
 func test_t43_moved_from_a_shared_paying_task() -> String:
@@ -1186,6 +1268,29 @@ func test_t47_repeating_an_assignment_to_the_response_task() -> String:
 	])
 
 
+func test_t48_an_injured_subordinate() -> String:
+	var state := _response_state()
+	var agent := state.subordinates[0]
+	for days: int in [1, 3]:
+		agent.injured_days = days
+		var before := _snapshot(state)
+		for task_id: String in ["quota", "audit", "response"]:
+			var label := "T48 injured_days %d, agent to %s" % [days, task_id]
+			var error := _expect_all([
+				[label, state.assign_subordinate_to_task("agent", task_id), false],
+				[label + ", state after", _snapshot(state), before],
+			])
+			if error != "":
+				return error
+	agent.injured_days = 1
+	state.advance_tick()
+	return _expect_all([
+		["T48 injured_days after the tick", agent.injured_days, 0],
+		["T48 agent to response after the tick", state.assign_subordinate_to_task("agent", "response"), true],
+		["T48 response", state.tasks[3].assigned_subordinates, ["agent"]],
+	])
+
+
 func test_t49_a_frozen_day_and_the_day_after() -> String:
 	var states: Array[GameState] = [_response_state(), _response_state()]
 	var error := _assign_all(states[0], ["agent"], "quota")
@@ -1270,6 +1375,102 @@ func test_t51_a_missing_worker_on_a_frozen_task() -> String:
 		["T51 task lines", _task_lines(state),
 				["Day 4: Task 'Foundry Quota' paused because its assigned subordinate is missing."]],
 	])
+
+
+func test_t52_finished_on_a_frozen_day() -> String:
+	var state := _response_state()
+	state.frozen_days = 1
+	state.tasks[3].progress = 8
+	var error := _assign_all(state, ["second"], "quota")
+	if error == "":
+		error = _assign_all(state, ["agent"], "response")
+	if error != "":
+		return "T52: " + error
+	state.advance_tick()
+	return _expect_all([
+		["T52 log", Array(state.events_log), [
+			"Day 3: Test Administrator made 4 progress on Stop the Gang Raid",
+			"Day 3: Task 'Stop the Gang Raid' completed!",
+			"Day 3: The small underhive gang raid was averted.",
+		]],
+		["T52 threat is null", state.threat == null, true],
+		["T52 frozen_days", state.frozen_days, 0],
+		["T52 tasks", _ids(state.tasks), ["quota", "harvest", "audit"]],
+		["T52 work", _work(state), [[0, ["second"]], [0, []], [0, []]]],
+		["T52 current tasks", _current_tasks(state), ["", "quota", ""]],
+		["T52 Next", _next(state), 52],
+	])
+
+
+func test_t53_a_task_loses_a_worker_to_injury() -> String:
+	# Seed, workers, task lines of day 3, quota after day 3, task lines of day 4,
+	# quota after day 4, current tasks after both days, Next.
+	for row: Array in [
+		[24, ["agent", "second"], [
+			"Day 3: Test Administrator made 1 progress on Foundry Quota",
+			"Day 3: Second Administrator made 4 progress on Foundry Quota",
+		], [7, ["second"]], ["Day 4: Second Administrator made 4 progress on Foundry Quota"],
+				[11, ["second"]], ["", "quota", ""], 401],
+		[7, ["agent"], ["Day 3: Test Administrator made 6 progress on Foundry Quota"],
+				[8, []], [], [8, []], ["", "", ""], 261],
+	]:
+		var label := "T53 seed %d " % row[0]
+		var state := _response_state(18)
+		state.threat.days_left = 1
+		state.tasks[0].progress = 2
+		var error := _assign_all(state, row[1], "quota")
+		if error != "":
+			return label + error
+		state.rng.seed = row[0]
+		state.advance_tick()
+		error = _expect_all([
+			[label + "log of day 3", Array(state.events_log), row[2] + [
+				"Day 3: The small riot has broken out.",
+				"Day 3: The riot injured Test Administrator, who cannot be assigned for 3 days.",
+			]],
+			[label + "quota after day 3", _work(state)[0], row[3]],
+			[label + "current tasks after day 3", _current_tasks(state), row[6]],
+			[label + "injured_days after day 3", state.subordinates[0].injured_days, 3],
+		])
+		if error != "":
+			return error
+		state.advance_tick()
+		# A paused line would be among the task lines.
+		error = _expect_all([
+			[label + "task lines of both days", _task_lines(state), row[2] + row[4]],
+			[label + "quota after day 4", _work(state)[0], row[5]],
+			[label + "current tasks after day 4", _current_tasks(state), row[6]],
+			[label + "Next", _next(state), row[7]],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t54_a_raid_strikes() -> String:
+	var state := _response_state()
+	state.threat.days_left = 1
+	var response := state.tasks[3]
+	response.progress = 3
+	var error := _assign_all(state, ["agent", "third"], "response")
+	if error != "":
+		return "T54: " + error
+	state.advance_tick()
+	error = _expect_all([
+		["T54 log", Array(state.events_log), [
+			"Day 3: Test Administrator made 4 progress on Stop the Gang Raid",
+			"Day 3: Third Administrator made 1 progress on Stop the Gang Raid",
+			"Day 3: The small underhive gang raid struck and took 15 Biologics.",
+		]],
+		["T54 tasks", _ids(state.tasks), ["quota", "harvest", "audit"]],
+		["T54 completed_tasks", _ids(state.completed_tasks), []],
+		["T54 threat is null", state.threat == null, true],
+	])
+	if error == "":
+		error = _expect_freed("T54", state, response)
+	if error != "":
+		return error
+	return _expect("T54 Next", _next(state), 130)
 
 
 ## The edge case "Out-of-step fields": there is nothing to take off.
