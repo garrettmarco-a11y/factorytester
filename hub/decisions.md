@@ -53,6 +53,8 @@ Decided by the owner on 2026-12-24.
 - **Riots follow hunger.** A threat is three times as likely to form on a hungry day, and is then more likely to be a riot.
 - **Injury is temporary.** An injured subordinate cannot be assigned for 3 days and suffers no lasting harm.
 - **Several subordinates may share a response task,** as with paying tasks.
+- **A busy subordinate may be moved onto a response task** (owner, 2026-12-24). They leave their current task, which keeps its progress and waits. Every other assignment of a busy subordinate is still refused.
+- **Threats strike after the meal and before tribute** (owner, 2026-12-24). A bandit raid can therefore cause a missed tribute the same day.
 - **Averting a threat is its own reward.** It grants nothing else.
 - **The food riots and equipment malfunction random events are retired.** Threats replace them. The asteroid find, the merchant convoy and the heretic cell stay.
 - **The numbers** (chances, warning days, progress needed, losses, injury days) are in `hub/roadmap.md` under Stage C and live in `scripts/sim/balance.gd`. They came from simulation: ignoring every threat ends in famine about Day 40; sending the best Security subordinate lasts about as long as Stage B does.

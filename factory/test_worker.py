@@ -191,6 +191,16 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(o["failures"], 0)
         self.assertIn("already merged", o["note"])
 
+    def test_an_ai_pause_stops_makers_but_not_the_integrator(self):
+        self.c.submit("code", "add feature")
+        self.worker("builder-1", "builder").step()
+        self.worker("verifier-1", "verifier").step()
+        self.c.submit("code", "second")
+        self.c.set_paused("ai")
+        self.assertIsNone(self.worker("builder-1", "builder").step())
+        self.assertEqual(self.worker("integrator-1", "integrator").step(), "done")
+        self.c.set_paused(False)
+
     def test_a_missing_program_is_named_in_the_note(self):
         self.cfg["claude"] = ["no-such-program-xyz"]
         self.c.submit("code", "x")

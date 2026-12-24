@@ -89,6 +89,40 @@ class RunTest(unittest.TestCase):
         self.assertTrue(all(p.killed for p in self.started))
         self.assertFalse(c.paused())
 
+    def test_stop_lets_the_integrator_merge_reviewed_work_first(self):
+        c = Coordinator(self.db)
+        oid = c.submit("code", "x")
+        for role in ("builder", "verifier"):
+            c.claim(role, role)
+            c.report(oid, role, "pass")
+        modes = []
+
+        def sleep(seconds):  # stands in for the integrator worker
+            modes.append(c.pause_mode())
+            if len(modes) == 2:
+                c.claim("integrator-1", "integrator")
+                c.report(oid, "integrator-1", "pass")
+
+        f = self.factory(sleep)
+        f.start_all()
+        del modes[:]
+        f.stop()
+        self.assertEqual(modes, ["ai", "ai"])
+        self.assertEqual(c.list()[0]["state"], "done")
+        self.assertEqual(c.pause_mode(), "")
+
+    def test_stop_gives_up_on_merges_after_the_drain_time(self):
+        c = Coordinator(self.db)
+        oid = c.submit("code", "x")
+        for role in ("builder", "verifier"):
+            c.claim(role, role)
+            c.report(oid, role, "pass")
+        f = self.factory()
+        f.start_all()
+        f.stop(drain_seconds=15)
+        self.assertTrue(any("next run will merge it" in line for line in self.lines))
+        self.assertTrue(all(p.killed for p in self.started))
+
     def test_a_run_stops_at_the_round_limit_and_prints_a_summary(self):
         c = Coordinator(self.db)
 

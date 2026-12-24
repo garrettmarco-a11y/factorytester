@@ -366,7 +366,8 @@ class Worker:
         """Claim and work one order. Returns the order's new state, or None if the queue had nothing."""
         self.wait_seconds = 0
         self.c.checkin(self.name, self.role)
-        if self.c.paused():
+        mode = self.c.pause_mode()
+        if mode == "all" or (mode == "ai" and self.role != "integrator"):
             return None
         order = self.c.claim(self.name, self.role)
         if order is None:
