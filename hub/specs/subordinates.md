@@ -1,13 +1,19 @@
 # Subordinates and needs
 
 Source: `reference/grimdark_system_admin.py`. Each rule names the function or
-class it was read from.
+class it was read from. The exception is injury (S8), which the prototype does not
+have. Its authority is `hub/decisions.md`, Stage C, "Injury is temporary", and the
+acceptance line "An injured subordinate" under Stage C in `hub/roadmap.md`.
 
 This spec owns the governance areas, the subordinate's fields, how the starting
-three are generated, and the need bonus. Related specs:
+three are generated, the need bonus, and how an injury is counted. Related specs:
 
 - `dice-pools.md`: how a pool rolls and how it is written as text.
-- `tasks.md`: assignment, release, and how a roll becomes progress.
+- `tasks.md`: assignment, release, and how a roll becomes progress. Also the refusal
+  to assign an injured subordinate, and what happens to the task they leave.
+- `threats.md`: when a riot injures someone, who is chosen, the log line, and the
+  constant `Balance.INJURY_DAYS`.
+- `daily-tick.md`: the order of steps within a day.
 - `main-screen.md`: screen layout and exact wording.
 
 ## What the player sees
@@ -22,6 +28,12 @@ three are generated, and the need bonus. Related specs:
 - The current task is shown for a subordinate who has one.
   (`GDSAGui._update_subordinates`)
 - The player cannot change a pool or a need, and cannot fulfil a need.
+- A riot can injure a subordinate. They are taken off their task and cannot be
+  assigned for 3 days. (`hub/decisions.md`, Stage C, "Injury is temporary")
+- The Subordinates tab shows who is injured and for how many more days.
+  (`hub/roadmap.md`, Stage C, "An injured subordinate"; wording in `main-screen.md`)
+- When the days are over the subordinate can be assigned again, exactly as able as
+  before. No log line says so. They do not go back to their old task by themselves.
 
 ## Rules
 
@@ -54,8 +66,13 @@ prototype's enum holds only the display names.
 | `need` | `String` | `""`, meaning no need, unless one is given |
 | `need_fulfilled` | `bool` | `false` |
 | `current_task` | `String` | `""`, meaning no task |
+| `injured_days` | `int` | 0, meaning uninjured; see S8 |
 
-Two differences from the prototype, neither of which changes behaviour:
+`is_injured` is a read-only `bool`, worked out on each read: `true` when
+`injured_days` is above 0. Neither it nor `injured_days` is given at creation.
+
+`injured_days` and `is_injured` are new in Stage C. (`hub/decisions.md`, Stage C,
+"Injury is temporary") Two other differences from the prototype, neither of which changes behaviour:
 
 - `id` is new. The prototype identifies a subordinate by name. For the same
   reason `current_task` holds a task's id, where the prototype holds its name.
@@ -132,7 +149,8 @@ For each subordinate:
 - One subordinate takes 7 to 10 draws, so the three take 21 to 30.
 - These are the first draws `GameState` makes. Nothing else in its construction
   uses the generator. (`GameState.__init__`)
-- `need_fulfilled` and `current_task` are left at their starting values.
+- `need_fulfilled`, `current_task` and `injured_days` are left at their starting
+  values. Injury adds no draw here, so each seed gives the same three as before.
 
 ### S6. Choosing the pool for an area
 
@@ -150,6 +168,45 @@ true. (`Subordinate.roll_for_area`)
 - The bonus uses no draw. The only draws are the pool's own.
 - Rolling changes nothing on the subordinate. The bonus is not used up.
 
+### S8. Injury and recovery
+
+(`hub/decisions.md`, Stage C, "Injury is temporary"; not in `reference/`)
+
+`Subordinate` has two new methods:
+
+| Method | What it does |
+|---|---|
+| `injure() -> void` | Sets `injured_days` to `Balance.INJURY_DAYS`, which is 3 |
+| `recover_one_day() -> void` | Takes 1 off `injured_days` if it is above 0. Does nothing at 0 |
+
+- Neither makes a draw, writes to a log, or changes any other field.
+- **Being taken off the task is not part of `injure()`.** `GameState` does it in the
+  same threat step, because the task holds the subordinate's id too (`threats.md`,
+  H7). So between ticks an injured subordinate is never on a task.
+- **An injured subordinate is not injured again.** `threats.md` chooses only among
+  those whose `injured_days` is 0.
+- **There is no lasting harm.** The pools, `need`, `need_fulfilled` and the need bonus
+  are the same during and after an injury.
+- **Recovery writes no log line.** (Default, open question 6)
+
+**When the count goes down.** `GameState.advance_tick` calls `recover_one_day()` once
+on every subordinate at the start of the day, when the day number goes up and before
+any task work. The injury itself comes later in the day, in the threat step, so the
+day of the injury does not count as one of the 3. (Default, open question 7)
+
+Someone injured on Day 10:
+
+| Day | `injured_days` at the end of the day | That day's task work | Can be assigned once the day is over |
+|---|---|---|---|
+| 10 | 3 | done, before the injury | no |
+| 11 | 2 | missed | no |
+| 12 | 1 | missed | no |
+| 13 | 0 | missed | yes |
+| 14 | 0 | done, if assigned after Day 13 | yes |
+
+On Day 13 the count reaches 0 before task work, but that work is still missed: the
+subordinate is on no task, and the player can assign only between days.
+
 ## Edge cases
 
 - **`randf()` returns exactly 0.3:** no second die. The check is strictly less
@@ -164,6 +221,14 @@ true. (`Subordinate.roll_for_area`)
 - **Unknown area value:** treated as Intelligence. (`Subordinate.get_stat`)
 - **Duration-based task:** `roll_for_area` is not called, so a fulfilled need
   has no effect there. See `tasks.md`. (`GameState.advance_tick`)
+- **Two injured at once:** each has their own count. One recovering does not affect
+  the other. (S8)
+- **Injured with no task:** the same 3 days. There is no task to leave. (S8)
+- **`injure()` on someone already injured:** the count is set to 3 again, not added
+  to. Normal play never does this. (S8)
+- **The game ends while someone is injured:** on a day that ends in famine or a failed
+  tribute the count has already gone down, because that is done first. After that no
+  day passes, so it stays as it is. (S8; `daily-tick.md`, G8)
 
 ## How to test
 
@@ -247,6 +312,119 @@ returns 0 when `need_fulfilled` is `false` and 2 when it is `true`, for any seed
 **T10 (strict `< 0.3`).** A seed cannot be relied on to give exactly 0.3, so the
 verifier checks by reading the code that the comparison is `<` and not `<=`.
 
+### Injury
+
+T11 to T15 need no `GameState`, except where T11 names it. T16 to T18 need the daily
+countdown in `advance_tick`. T16 and T17 also need the refusal in `tasks.md`.
+Expected values are for `Balance.INJURY_DAYS` at 3.
+
+**T11 (S2, S5). Uninjured at the start.** The subordinate of T2 has `injured_days` 0
+and `is_injured` `false`. So has each of the starting three in `GameState` with seeds
+1, 2, 8 and 20. T4 and T5 keep their values.
+
+**T12 (S8). `injure()`.** Take a subordinate with `current_task` set to `watch`. After
+`injure()`, `injured_days` is 3, `is_injured` is `true`, and `current_task` is still
+`watch`, because `GameState` is what clears it. Then set `injured_days` to 1 and call
+`injure()` again: it is 3, not 4.
+
+**T13 (S8). Recovery.** After `injure()`, call `recover_one_day()` four times:
+
+| Call | `injured_days` | `is_injured` |
+|---|---|---|
+| 1 | 2 | `true` |
+| 2 | 1 | `true` |
+| 3 | 0 | `false` |
+| 4 | 0 | `false` |
+
+**T14 (S8). Two overlapping injuries.** Take two subordinates, A and B.
+
+| Step | A | B |
+|---|---|---|
+| `injure()` on A | 3 | 0 |
+| `recover_one_day()` on both, then `injure()` on B | 2 | 3 |
+| `recover_one_day()` on both | 1 | 2 |
+| `recover_one_day()` on both | 0 | 1 |
+| `recover_one_day()` on both | 0 | 0 |
+
+**T15 (S8). No lasting harm.** Use pools of D6, D10 for Logistics, D3 for Security and
+D3 for Intelligence, need "Rare spices" and `need_fulfilled` `true`. Check the
+following before `injure()`, after it, and after each of three calls of
+`recover_one_day()`: the three pools are the same objects with the same dice, `need`
+and `need_fulfilled` are unchanged, and with the generator reset to seed 1
+`roll_for_area(LOGISTICS)` returns 15 and the next `rng.randi_range(1, 1000)` returns
+790, as in T7 and T8.
+
+**Setup for T16 to T18.** Construct a `GameState`. Replace `subordinates` with `agent`,
+"Test Administrator", each pool one D6, and `second`, "Second Administrator", each pool
+one D10, neither with a need. Empty `tasks`, then add two Security tasks with
+`duration_ticks` 20 that pay nothing: `watch`, "Watch", and `drill`, "Drill". Set `day`
+to 9 and `tribute.days_until_due` to 100. Leave the resources at 50, 30 and 20. Make the
+assignments the test names, and set the seed last.
+
+"Injure X by hand" means what the threat step does, done straight after the tick: take
+X's id out of the task's `assigned_subordinates`, set X's `current_task` to `""`, and
+call `injure()`. Nothing after the threat step reads or changes `injured_days`, so the
+result is the same. `threats.md` T13 covers an injury by a real riot.
+
+With seed 21 no threat forms and no random event happens on Days 10 to 15, so the logs
+below are complete. The tasks are duration-based and make no draws.
+
+**T16 (S8). Day 10 to Day 14.** Assign `agent` to `watch`, set seed 21, and tick five
+times. After Day 10, injure `agent` by hand. After each of Days 10 to 13, try to assign
+`agent` to `watch`.
+
+| After Day | `injured_days` | `is_injured` | `watch` progress | Assigning returns |
+|---|---|---|---|---|
+| 10 | 3 | `true` | 1 | `false` |
+| 11 | 2 | `true` | 1 | `false` |
+| 12 | 1 | `true` | 1 | `false` |
+| 13 | 0 | `false` | 1 | `true` |
+| 14 | 0 | `false` | 2 | not tried |
+
+`current_task` is `""` after each refusal. The log is exactly:
+
+```
+Day 10: Test Administrator made 1 progress on Watch
+Day 14: Test Administrator made 1 progress on Watch
+```
+
+**T17 (S8). Two overlapping injuries, in whole days.** Assign `agent` to `watch` and
+`second` to `drill`, set seed 21, and tick six times. Injure `agent` by hand after Day
+10 and `second` after Day 11. Assign `agent` to `watch` again after Day 13, and `second`
+to `drill` again after Day 14. Both return `true`.
+
+| After Day | `agent` `injured_days` | `watch` progress | `second` `injured_days` | `drill` progress |
+|---|---|---|---|---|
+| 10 | 3 | 1 | 0 | 1 |
+| 11 | 2 | 1 | 3 | 2 |
+| 12 | 1 | 1 | 2 | 2 |
+| 13 | 0 | 1 | 1 | 2 |
+| 14 | 0 | 2 | 0 | 2 |
+| 15 | 0 | 3 | 0 | 3 |
+
+The log is exactly:
+
+```
+Day 10: Test Administrator made 1 progress on Watch
+Day 10: Second Administrator made 1 progress on Drill
+Day 11: Second Administrator made 1 progress on Drill
+Day 14: Test Administrator made 1 progress on Watch
+Day 15: Test Administrator made 1 progress on Watch
+Day 15: Second Administrator made 1 progress on Drill
+```
+
+**T18 (edge case). The game ends during an injury.** Assign nobody. Set Biologics to 0
+and `population.hungry_days` to 2, and call `injure()` on `agent`. Tick once, with any
+seed: the game is over by famine on Day 10 and `injured_days` is 2. Tick again: the day
+is still 10 and `injured_days` is still 2.
+
+### Existing tests
+
+These changes break no existing test method. The constructor of `Subordinate` keeps its
+parameters, generation keeps its draws, and nobody is injured in any existing test.
+Tests that break because riots start to injure people belong to the specs that own the
+threat step and the refusal.
+
 ## Open questions
 
 1. **How is a need fulfilled?** Nothing in the prototype ever sets
@@ -261,3 +439,8 @@ verifier checks by reading the code that the comparison is `<` and not `<=`.
    in S3.
 5. **Should an unknown area be an error?** The prototype silently uses
    Intelligence. Default: keep that.
+6. **Should the log say when someone has recovered?** The owner has not said. Default:
+   no log line. The Subordinates tab stops showing the injury.
+7. **On which day does the count go down?** The owner said "3 days", not which ones.
+   Default: at the start of each day, before task work, beginning the day after the
+   injury. The subordinate misses exactly three days of work.
