@@ -26,6 +26,21 @@ The spec is revised first, then the code.
 - **Low Materials alert.** When the tribute countdown reaches 3 days and Materials are below the amount due, a pop-up says so and the clock pauses. It appears once per tribute.
 - **Grammar.** One day left reads `1 day`, not `1 days`.
 
+## Stage B
+
+Decided by the owner on 2026-12-23. These are new rules, not ports. From this
+stage on the Godot game is the authority on its own behaviour, and `reference/`
+is kept only as a record of where it came from.
+
+- **Tasks pay out and repeat.** Finishing a paying task adds its payout to the stockpile, writes a log line, frees the subordinate and resets the task to 0%, still in the list.
+- **Two paying tasks, both Logistics.** `Foundry Quota`: 15 progress, pays 12 Materials. `Hydroponics Harvest`: 15 progress, pays 12 Biologics. Any subordinate may work them, rolling Logistics dice.
+- **The starting task list** is those two and `Test Action: Administrative Audit`. `Improve Mining Operations`, `Security Patrol Schedule` and `Noble Relations` are left out until the stages that give them a purpose.
+- **The population eats.** Population is 4,000 and does not change in this stage. It eats 1 Biologics per 1,000 people each day, after the day's income and before tribute.
+- **Famine.** A day when Biologics cannot cover the meal is a hungry day: the rest is eaten and the log says so. Three hungry days in a row end the game. A day of full rations clears the count.
+- **Tribute climbs.** The first is 30 Materials on Day 8. Each paid tribute sets the next one 10 days later and 10 Materials larger. A failed tribute still ends the game.
+- **No win condition yet.** The measure of a game is the day it ended.
+- **Balance numbers live in one script** as named constants, so the owner can tune them after playing. The starting values came from simulation: doing nothing ends in famine about Day 16, and simple sensible play lasts about 120 days.
+
 ## Not yet decided
 
 - The long-term food and resource economy, including production and consumption rates.
