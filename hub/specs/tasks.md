@@ -2,16 +2,18 @@
 
 A task is a piece of work in one governance area. The player assigns
 subordinates to it and it advances once per day. When it is finished, everyone on
-it is free again. There are three kinds:
+it is free again. There are four kinds:
 
 - A **paying** task then adds its payout to the stockpile and starts again from 0.
+- A **granting** task gives informants or a favour instead, and also starts again from 0.
+  The three granting tasks are not there on Day 1. They arrive as the game goes on.
 - The **response task** exists only while a threat does. Finishing it ends the threat.
-- A **plain** task does neither, and is over for good. The audit is the only one.
+- A **plain** task does none of these, and is over for good. The audit is the only one.
 
 **Authority.** The Godot game is the authority on its own behaviour. Rules marked
-"Stage B" or "Stage C" come from that section of `hub/decisions.md`, followed by the
-entry's name. "Roadmap, Stage C" means the acceptance lines under "Stage C" in
-`hub/roadmap.md`, followed by the line's first words. The other rules came from
+"Stage B", "Stage C" or "Stage D" come from that section of `hub/decisions.md`, followed
+by the entry's name. "Roadmap, Stage C" and "Roadmap, Stage D" mean the acceptance lines
+under that stage in `hub/roadmap.md`, followed by the line's first words. The other rules came from
 `reference/grimdark_system_admin.py`, which is now only a record. The function names
 in brackets say where each of those rules was read. A rule marked "default" is a
 choice listed under "Open questions".
@@ -20,6 +22,9 @@ Related specs:
 
 - `threats.md`: when a threat forms and strikes, who is injured, when work freezes,
   the log lines of all of these, and the table of Stage C constants.
+- `favours.md`: what informants and favours do, the banks, calling a favour in, and the
+  table of Stage D constants.
+- `imperial-tribute.md`: when a tribute is paid, which makes a granting task arrive.
 - `dice-pools.md` and `subordinates.md`: the roll, the need bonus, the
   governance areas and the subordinate's fields, `injured_days` included.
 - `resources.md`: the stockpile that a payout goes into.
@@ -30,7 +35,12 @@ Related specs:
 
 - A new game starts with three active tasks and nobody assigned: Foundry Quota,
   Hydroponics Harvest and Test Action: Administrative Audit. (Stage B, "The starting
-  task list")
+  task list"; Roadmap, Stage D, "A new game shows only")
+- Three Intelligence tasks appear later, each at the end of the list and with a log line:
+  Informant Network when the first threat forms, Court the Garrison when the first threat
+  is over, and Court the Noble Houses when the first tribute is paid. They never leave the
+  list again. (Stage D, "Complexity deepens as the game goes on"; Roadmap, Stage D, "A new
+  game shows only")
 - Each active task shows its name, area, progress, required progress, percentage
   and description, and who is assigned if anyone is. (`GDSAGui._update_tasks`)
 - When a threat forms, a Security task to stop it appears at the end of the list. It
@@ -40,9 +50,14 @@ Related specs:
 - The player picks a subordinate and a task and presses Assign. A message says
   whether it worked. If it was refused, the message does not say why.
   (`GDSAGui._assign_task`)
-- Several subordinates can work on the same paying task, and on the response task.
-  The audit takes only one. (Stage B, "Several subordinates may work the same paying
-  task"; Stage C, "Several subordinates may share a response task")
+- Several subordinates can work on the same paying task, on the same granting task, and on
+  the response task. The audit takes only one. (Stage B, "Several subordinates may work the
+  same paying task"; Stage C, "Several subordinates may share a response task"; Roadmap,
+  Stage D, "All three are Intelligence tasks")
+- While 2 soldiers' favours are banked, nobody can be put on Court the Garrison. The same
+  goes for nobles' favours and Court the Noble Houses. Informant Network is never refused
+  for this reason, also while informants are active. (Roadmap, Stage D, "Finishing `Court the
+  Garrison`" and "Finishing `Informant Network`")
 - Assigning a busy subordinate to the response task moves them there at once. The task
   they left keeps its progress and its other workers. A busy subordinate cannot be
   given any other task. (Default, open question 1)
@@ -50,15 +65,18 @@ Related specs:
 - The choices include every subordinate and every active task, even busy or injured
   subordinates and taken tasks. (`GDSAGui._update_comboboxes`)
 - Each day the log says how much progress each subordinate made, and when a task
-  completes. For a paying task, that line also names the payout. For the response
-  task, the next line says how the threat ended. (Stage B, "Tasks pay out and
+  completes. For a paying task, that line also names the payout, and for a granting task
+  what it gave. For the response task, the next line says how the threat ended. (Stage B, "Tasks pay out and
   repeat"; Roadmap, Stage C, "Each threat adds")
 - On a day when work is frozen, the paying tasks do not move and the log has no lines
-  about them. Their workers stay on them and go on the day after. The audit and the
-  response task go on as usual. (Roadmap, Stage C, "A work freeze")
-- A finished paying task stays in the list at 0%, with nobody assigned, ready to
+  about them. Their workers stay on them and go on the day after. The audit, the response
+  task and the granting tasks go on as usual. (Roadmap, Stage C, "A work freeze"; for
+  granting tasks a default, open question 17)
+- A finished paying or granting task stays in the list at 0%, with nobody assigned, ready to
   be assigned again. Nobody goes back to it by themselves. (Stage B, "Tasks pay out
-  and repeat")
+  and repeat"; Roadmap, Stage D, "All three are Intelligence tasks")
+- Each time Court the Noble Houses is finished, it needs 10 more progress the next time.
+  (Stage D, "The nobles' favour has two uses")
 - A finished audit or response task leaves the active list. The completed list is
   not shown anywhere; the log is the only record the player sees.
   (`GDSAGui._update_tasks`)
@@ -84,11 +102,21 @@ Related specs:
 | `payout_type` | `int` | `-1`, meaning none | A `ResourceStockpile.ResourceType`: what the task pays |
 | `payout_amount` | `int` | `0` | How much it pays each time it is finished |
 | `is_response` | `bool` | `false` | `true` only for the response task |
+| `grant` | `SimTask.Grant` | `NONE` | What a granting task gives each time it is finished |
+
+`SimTask` has `enum Grant { NONE, INFORMANTS, SOLDIERS_FAVOUR, NOBLES_FAVOUR }`, in that
+order. (Stage D, "Favours, not standing" and "Informants give earlier warning of threats")
 
 - A **paying** task is one with `payout_amount` above 0. Nothing else decides it.
   (Stage B, "Tasks pay out and repeat")
 - The **response task** is the one with `is_response` `true`. Nothing else decides it:
   not its id, its name or its area. (Stage C, "Threats count down")
+- A **granting** task is one whose `grant` is not `NONE`. Nothing else decides it. It has no
+  payout, so it is not a paying task. (Roadmap, Stage D, "All three are Intelligence tasks")
+- A task has at most one of a payout, `is_response` and a grant. A task with none of them is
+  plain.
+- `required_progress` is fixed at creation, with one exception: that of the nobles' task goes
+  up each time it is finished (K8).
 - An id is never in `assigned_subordinates` twice.
 - Tasks and subordinates have ids as well as names. `assigned_subordinates` and
   the subordinate's `current_task` hold ids. (`hub/decisions.md`, "Display names
@@ -98,17 +126,20 @@ Related specs:
 
 ### K2. Kinds of task
 
-**What finishing it does.** Three kinds:
+**What finishing it does.** Four kinds:
 
 | Kind | Which | Workers | When it is finished | On a frozen day |
 |---|---|---|---|---|
 | Paying | `payout_amount` above 0 | any number | pays, goes back to 0 and stays in `tasks` | skipped |
+| Granting | `grant` is not `NONE` | any number | gives informants or a favour, goes back to 0 and stays in `tasks` | advances |
 | Response | `is_response` is `true` | any number | ends the threat and leaves `tasks`; not listed as completed | advances |
-| Plain | neither | one | moves to `completed_tasks` | advances |
+| Plain | none of these | one | moves to `completed_tasks` | advances |
 
 (Stage B, "Tasks pay out and repeat" and "Several subordinates may work the same paying
 task"; Stage C, "Several subordinates may share a response task" and "Averting a threat
-is its own reward"; Roadmap, Stage C, "A work freeze")
+is its own reward"; Roadmap, Stage C, "A work freeze"; Roadmap, Stage D, "All three are
+Intelligence tasks". That a granting task advances on a frozen day is a default, open
+question 17)
 
 **How it advances.** Two ways:
 (`Task`, `GameState.add_task`, `GameState.advance_tick`)
@@ -121,30 +152,32 @@ is its own reward"; Roadmap, Stage C, "A work freeze")
 A duration-based task never calls `roll_for_area`, so dice and the need bonus
 have no effect on it.
 
-A paying or plain task can advance either way. In play, the two paying tasks are
-skill-based, the audit is duration-based, and the response task is skill-based and
-rolls Security.
+A paying, granting or plain task can advance either way. In play, the two paying tasks are
+skill-based, the audit is duration-based, the response task is skill-based and rolls
+Security, and the three granting tasks are skill-based and roll Intelligence. (Stage D,
+"Diplomacy uses Intelligence dice"; Roadmap, Stage D, "All three are Intelligence tasks")
 
 ### K3. Creating a task
 
 `GameState.add_task(id, name, area, required_progress = 10, description = "",
-duration_ticks = -1, payout_type = -1, payout_amount = 0, is_response = false)`
-creates a task and appends it to the end of `tasks`. (`GameState.add_task`; the two
-payout arguments are Stage B, the last one is Stage C) `SimTask.new` takes the same
-arguments in the same order.
+duration_ticks = -1, payout_type = -1, payout_amount = 0, is_response = false,
+grant = SimTask.Grant.NONE)` creates a task and appends it to the end of `tasks`.
+(`GameState.add_task`; the two payout arguments are Stage B, `is_response` is Stage C, `grant`
+is Stage D) `SimTask.new` takes the same arguments in the same order.
 
-- `is_response` is a new ninth argument, after all the present ones. Their order and
+- `grant` is a new tenth argument, after all the present ones. Their order and
   defaults do not change, so no present call changes.
 - If a duration is given, `required_progress` is set to the duration, and any
   `required_progress` passed in is ignored.
 - The new task has progress 0 and nobody assigned.
 - Nothing is logged and no draws are made.
 - The caller must give each task a different id, and must give a paying task a
-  valid `payout_type`. A response task must have no payout and no duration. None of
-  this is checked.
+  valid `payout_type`. A response task must have no payout and no duration. A granting
+  task must have no payout and not be a response task. None of this is checked.
 
 **The response task.** When a threat forms, the threat step adds its task with
-`add_task`, so it is last in `tasks`. (Roadmap, Stage C, "Each threat adds";
+`add_task`, at the end of `tasks`. With the first threat, `informants` arrives straight
+after it and is then the last. (Roadmap, Stage C, "Each threat adds";
 `threats.md`, H2)
 
 | Threat | `name` | `description` |
@@ -160,16 +193,70 @@ arguments in the same order.
 - The descriptions have no full stop and give no numbers or size. The riot's is true
   before and after it breaks out. (Default, open question 6)
 
+**The granting tasks.** (Stage D, "Informants give earlier warning of threats", "Two factions
+to start" and "Diplomacy uses Intelligence dice"; the numbers: Roadmap, Stage D, "Finishing
+`Informant Network`" and "Finishing `Court the Garrison`")
+
+| `id` | `name` | `required_progress` when it arrives | `grant` |
+|---|---|---|---|
+| `informants` | Informant Network | `Balance.INFORMANT_PROGRESS` (10) | `INFORMANTS` |
+| `garrison` | Court the Garrison | `Balance.GARRISON_PROGRESS` (15) | `SOLDIERS_FAVOUR` |
+| `nobles` | Court the Noble Houses | `Balance.NOBLES_PROGRESS` (20) | `NOBLES_FAVOUR` |
+
+| `id` | `description` |
+|---|---|
+| `informants` | Build a web of informants who warn of threats sooner |
+| `garrison` | Win a favour from the soldiers of the garrison |
+| `nobles` | Win a favour from the noble houses |
+
+- The area of all three is Intelligence. The duration, payout and `is_response` arguments
+  keep their defaults.
+- The descriptions have no full stop and give no numbers. (Default, open question 18)
+
+**Arrival.** Each is added once, at these moments. (Stage D, "Complexity deepens as the game
+goes on"; Roadmap, Stage D, "A new game shows only". The exact place within the day is a
+default, open question 19)
+
+| `id` | Arrives when | Exactly |
+|---|---|---|
+| `informants` | a threat forms | in the threat step, after the forming line and after the response task is added |
+| `garrison` | a threat is over because a raid struck | in the threat step, straight after the strike line, once the response task is gone |
+| `garrison` | a threat is over because it was averted or put down in task work | after every task has been worked and finished tasks are removed (K8) |
+| `nobles` | a tribute is paid | straight after the paid line |
+
+1. If `tasks` already holds a task with that id, nothing happens: no task and no line. This
+   is the only check. No other flag records an arrival.
+2. Otherwise the task is added to the end of `tasks` with `add_task`, and the arrival line
+   (K9) is logged.
+
+- `GameState.has_task(id: String) -> bool` tells whether a task in `tasks` has that id. It does
+  not look at `completed_tasks`.
+- An arrival makes no draws. The task has progress 0 and nobody on it.
+- A riot that breaks out is not over, so it brings nothing.
+- A threat ended by a soldiers' favour (K11) needs no row of its own: the first such favour comes
+  from finishing `garrison`, so in play that task is already there.
+- A missed tribute brings nothing: the game is over.
+- All three moments come after the day's task work, so a task that has just arrived is worked
+  on the next tick at the earliest, by whoever is put on it before then.
+
 ### K4. Lists
 
 `GameState` holds `tasks` (active) and `completed_tasks`. In a new game `tasks`
 is filled by K5 and `completed_tasks` is empty. Only a finished plain task is ever
 added to `completed_tasks`. (`GameState.__init__`; Stage B, "Tasks pay out and repeat")
 
-The response task is in `tasks` exactly while `GameState.threat` is not `null`, looked
-at between ticks. It leaves in one of two ways, and everyone on it is then free:
+The three granting tasks join `tasks` when they arrive (K3), in whatever order that happens.
+From then on they never leave it and never enter `completed_tasks`. (Roadmap, Stage D, "All
+three are Intelligence tasks") The response task of the first threat stands before all of
+those that came after it. The response task of a later threat is added after the granting
+tasks that are already there, and so is worked after them.
 
-- It is finished (K8). (Roadmap, Stage C, "Each threat adds")
+The response task is in `tasks` exactly while `GameState.threat` is not `null`, looked
+at between ticks. It leaves in one of three ways, and everyone on it is then free:
+
+- It is finished in task work (K8). (Roadmap, Stage C, "Each threat adds")
+- It is finished by a soldiers' favour, between ticks. (Stage D, "The soldiers' favour";
+  Roadmap, Stage D, "A soldiers' favour"; K11)
 - A raid strikes. The threat step removes it, and its progress is lost. (Roadmap, Stage C, "A raid that strikes"; `threats.md`, H5)
 
 A riot that breaks out leaves the task, its progress and its workers as they are.
@@ -177,8 +264,8 @@ A riot that breaks out leaves the task, its progress and its workers as they are
 
 ### K5. The starting tasks
 
-Three tasks, in this order. (Stage B, "Two paying tasks, both Logistics" and "The
-starting task list")
+Three tasks, in this order. Stage D does not change them. (Stage B, "Two paying tasks, both
+Logistics" and "The starting task list"; Roadmap, Stage D, "A new game shows only")
 
 | `id` | `name` | Area | Advances by | Required | Pays |
 |---|---|---|---|---|---|
@@ -200,6 +287,7 @@ Only the last description ends with a full stop.
 - The descriptions give no numbers, so they stay true when the owner tunes
   `Balance`.
 - There is no response task in a new game. (Stage C, "Threats count down")
+- There is no granting task in a new game. (Stage D, "Complexity deepens as the game goes on")
 - `GameState` adds the tasks itself, as part of its construction. This makes no
   draws.
 
@@ -229,7 +317,11 @@ It is refused if any of these is true, checked in this order:
    complete task still in `tasks`.
 4. The subordinate's `current_task` is set and is a different task, and the task asked
    for is not the response task. (Default, open question 1)
-5. The task is plain, and its `assigned_subordinates` holds a different subordinate.
+5. The task's faction has a full bank: `grant` is `SOLDIERS_FAVOUR` and `soldiers_favours` is
+   `Balance.FAVOUR_LIMIT` (2) or more, or `grant` is `NOBLES_FAVOUR` and `nobles_favours` is.
+   (Roadmap, Stage D, "Finishing `Court the Garrison`"; its place in this order is a default,
+   open question 20)
+6. The task is plain, and its `assigned_subordinates` holds a different subordinate.
 
 A refusal returns `false` and changes nothing.
 
@@ -245,20 +337,38 @@ Otherwise:
 
 **Who may be assigned.**
 
-- A paying task and the response task accept any number of subordinates. (Stage B,
-  "Several subordinates may work the same paying task"; Stage C, "Several subordinates
-  may share a response task")
+- A paying task, a granting task and the response task accept any number of subordinates.
+  (Stage B, "Several subordinates may work the same paying task"; Stage C, "Several
+  subordinates may share a response task"; Roadmap, Stage D, "All three are Intelligence
+  tasks")
 - A plain task accepts one. (Stage B, the same entry)
 - A subordinate still has one task at a time.
 - Any subordinate may take a task in any area.
-- Check 2 applies to all three kinds of task.
+- Check 2 applies to all four kinds of task, so an injured subordinate is always refused.
+- Check 4 lets a busy subordinate through only to the response task, so one who is busy
+  elsewhere is refused a granting task as well. (Stage C, "A busy subordinate may be moved
+  onto a response task")
+
+**A full bank.** (Roadmap, Stage D, "Finishing `Court the Garrison`")
+
+- Check 5 looks only at the bank of the task's own faction. The other faction's task is not
+  affected.
+- `Informant Network` has no bank. It is accepted at any time, also while informants are
+  active. (Roadmap, Stage D, "Finishing `Informant Network`")
+- Check 5 refuses everyone, also someone who repeats an assignment they already have.
+- **Nobody can be on a faction's task while its bank is full.** The bank goes up only when
+  that task is finished, and finishing frees everyone on it. So at the moment the bank fills
+  the task is empty, and check 5 keeps it empty until a favour is called in. Task work
+  therefore does not look at the bank, and the bank cannot go above the limit in play.
+- Calling in one favour takes the bank from 2 to 1, and the task can be assigned again at
+  once.
 
 **Moving.** (Default, open question 1; it serves Roadmap, Stage C, "Over 200 games",
 which asks for at least 70% of threats averted)
 
 - The task they left keeps its progress and its other workers, in their order. If
   nobody is left, it waits like any unassigned task, with no paused line. This is so
-  for a paying task and for the audit.
+  for a paying task, a granting task and the audit.
 - It works in one direction only. Someone on the response task is refused every other
   task by check 4, until the response task is finished or gone.
 - They do not go back to the old task afterwards. The player assigns them again.
@@ -266,8 +376,8 @@ which asks for at least 70% of threats averted)
 
 **Every assignment.**
 
-- Repeating an existing assignment, also to the response task, passes every check,
-  returns `true` and changes nothing. The subordinate keeps their place in the list.
+- Repeating an existing assignment, also to the response task or a granting task, passes
+  every check, returns `true` and changes nothing. The subordinate keeps their place in the list.
 - An assignment never changes progress, never logs anything and makes no draws,
   whether it succeeds or is refused.
 - `frozen_days` plays no part. A subordinate can be put on a paying task while work is
@@ -286,7 +396,8 @@ task:
 1. If nobody is assigned, or the task is already complete, skip it. No log line,
    no draws, no change.
 2. If the task is a paying one and `frozen_days` is above 0, skip it in the same way.
-   Its workers stay on it. (Roadmap, Stage C, "A work freeze")
+   Its workers stay on it. (Roadmap, Stage C, "A work freeze") A granting task is not a
+   paying one, so it goes on. (Default, open question 17)
 3. Remove from `assigned_subordinates` every id that nobody in `subordinates` has.
    The others keep their order.
    - If someone is left, go on with them. Nothing is logged about the missing.
@@ -305,20 +416,41 @@ task:
       including those who took no turn today.
    2. Empty `assigned_subordinates`.
    3. If it is a paying task, add `payout_amount` of `payout_type` to `resources` and
-      set `progress` to 0. If it is plain, append it to `completed_tasks`. If it is the
-      response task, do neither.
+      set `progress` to 0. If it is a granting task, set `progress` to 0 and give what it
+      grants, by the table below. If it is plain, append it to `completed_tasks`. If it is
+      the response task, do none of these.
    4. Log the completed line (K9).
    5. If it is the response task, log the line that says how the threat ended (K9),
       then set `GameState.threat` to `null`. (Roadmap, Stage C, "Each threat adds";
       Stage C, "Riots last until put down")
 
+**What a granting task gives.** (Stage D, "Favours, not standing" and "The nobles' favour has
+two uses"; Roadmap, Stage D, "Finishing `Informant Network`" and "Finishing `Court the
+Garrison`")
+
+| `grant` | Effect |
+|---|---|
+| `INFORMANTS` | `informant_days` is set to `Balance.INFORMANT_DAYS` (15). It is set, not added to |
+| `SOLDIERS_FAVOUR` | `soldiers_favours` goes up by 1 |
+| `NOBLES_FAVOUR` | `nobles_favours` goes up by 1, and the task's `required_progress` goes up by `Balance.NOBLES_PROGRESS_GROWTH` (10) |
+
+- The nobles' task therefore needs 20, then 30, then 40, and so on without a limit. Calling a
+  favour in does not lower it.
+- `informant_days` went down by 1 before task work, and is then set. So it is 15 at the end of
+  the day the task is finished, and 14 a day later. A threat that forms on that same day is
+  already announced with the longer warning, because the threat step comes later.
+  (`favours.md`, `threats.md`)
+
 After every task has been processed:
 
 1. Remove all complete tasks from `tasks`. The others keep their order. A paying task
    that has just been finished is at 0, so it is not complete and keeps its place. A
-   finished response task goes here. Do not remove tasks during the loop, as that
-   would skip the task after the removed one.
-2. If `frozen_days` is above 0, take 1 off it. This comes after all the work, so the
+   finished response task goes here, and a finished granting task stays, for the same reason
+   as a paying one. Do not remove tasks during the loop, as that would skip the task after
+   the removed one.
+2. If the response task was finished today, `garrison` arrives, unless it is already there
+   (K3). (Roadmap, Stage D, "A new game shows only")
+3. If `frozen_days` is above 0, take 1 off it. This comes after all the work, so the
    whole day was frozen. (Roadmap, Stage C, "A work freeze")
 
 Income, the meal and the threat step come later in the day (`daily-tick.md`). The
@@ -327,7 +459,9 @@ so all of these count from the next day's work on.
 
 Workers on the response task take turns by the same step 4 as on a paying task: they
 roll Security in the order they were assigned and share its progress. (Stage C,
-"Several subordinates may share a response task")
+"Several subordinates may share a response task") Workers on a granting task do the same
+with Intelligence. (Roadmap, Stage D, "All three are Intelligence tasks") On every kind, the
+workers after the finishing roll take no turn, and progress above the requirement is lost.
 
 Where the rest comes from: several workers sharing one task's progress, in the order
 they were assigned, is Stage B, "Several subordinates may work the same paying task".
@@ -346,12 +480,22 @@ display names, never ids. (`GameState.advance_tick`)
 | Threat averted, straight after that | `Day <day>: The <size> <threat> was averted.` |
 | Riot put down, straight after that | `Day <day>: The <size> riot was put down after <n> days.` |
 | Completed, paying | `Day <day>: Task '<task name>' completed! +<amount> <resource name>.` |
+| Completed, `INFORMANTS` | `Day <day>: Task '<task name>' completed! Informants are active for <n> days.` |
+| Completed, `SOLDIERS_FAVOUR` | `Day <day>: Task '<task name>' completed! +1 soldiers' favour.` |
+| Completed, `NOBLES_FAVOUR` | `Day <day>: Task '<task name>' completed! +1 nobles' favour.` |
+| A granting task arrives | `Day <day>: NEW TASK: <task name> is now available.` |
 | Paused | `Day <day>: Task '<task name>' paused because its assigned subordinate is missing.` |
 
 - The payout in the paying line is the task's `payout_amount` and the name from
   `ResourceStockpile.type_name`. Example:
   `Day 4: Task 'Foundry Quota' completed! +12 Materials.` (Stage B, "Tasks pay out
   and repeat")
+- A granting task writes one completed line and no other. Its `<n>` is
+  `Balance.INFORMANT_DAYS`, with `1 day` for one. (Stage D, "The numbers"; "Grammar" in
+  `hub/decisions.md`; the wording is a default, open question 18)
+- The arrival line comes at the moment given in K3. After an averted or put-down threat it
+  follows the lines of all of the day's tasks, not only those of the response task. (Roadmap,
+  Stage D, "A new game shows only")
 - The two threat lines belong to `threats.md` (H9), which gives `<size>` and
   `<threat>`. The put-down line is used when `threat.riot_days` is above 0, and that is
   its `<n>`, with `1 day` for one. Otherwise the averted line is used. (Roadmap, Stage C,
@@ -380,6 +524,15 @@ display names, never ids. (`GameState.advance_tick`)
   harvest finished today can feed today's meal, and a quota finished today counts
   towards today's tribute. `daily-tick.md` owns that order.
 
+**A granting task** (Roadmap, Stage D, "All three are Intelligence tasks"):
+
+- It is in the same place in `tasks`, with progress 0 and nobody assigned. Its other fields
+  are unchanged, except the `required_progress` of the nobles' task (K8).
+- It can be assigned again before the next tick, unless it is a faction's task and that
+  finish filled the bank (K7, check 5).
+- It gives at most once a day, because no turns are taken after the finishing one.
+- It changes no resource.
+
 **A plain task** (`GameState.advance_tick`):
 
 - It stays in `completed_tasks`, in order of completion, with `progress` equal to
@@ -395,14 +548,15 @@ display names, never ids. (`GameState.advance_tick`)
   task at progress 0 and nobody on it. (`threats.md`, H4) Those just freed are not on
   the new task.
 
-In all three cases, everyone who was on it can be given a new task before the next
+In all four cases, everyone who was on it can be given a new task before the next
 tick.
 
 ### K11. How a subordinate leaves a task
 
 These are the only ways. In every one the subordinate's `current_task` becomes `""`, or
 `response` if they were moved. (Finished: Stage B, "Tasks pay out and repeat". Moved:
-default, open question 1. The last two: `threats.md`, H5 and H7)
+default, open question 1. Injured and raid: `threats.md`, H7 and H5. Called in: Roadmap,
+Stage D, "A soldiers' favour")
 
 | Way | Who leaves | The task afterwards |
 |---|---|---|
@@ -410,14 +564,28 @@ default, open question 1. The last two: `threats.md`, H5 and H7)
 | They are moved to the response task (K7) | that subordinate | keeps its progress and its other workers |
 | They are injured in a riot | that subordinate | keeps its progress and its other workers |
 | A raid strikes | everyone on the response task | gone, with its progress |
+| A soldiers' favour finishes the response task | everyone on it | gone, between ticks |
+
+**A favour called in.** `favours.md` owns `call_in_garrison`: when it is allowed, its own log
+line and its other effects. For tasks it means this. (Stage D, "The soldiers' favour";
+Roadmap, Stage D, "A soldiers' favour")
+
+- It adds `Balance.GARRISON_RESPONSE` (12) to the response task's progress, but no more than
+  the task needs. Nobody rolls, there is no progress line, and workers are not needed.
+- If the task is still not complete, its workers stay on it, in the same order.
+- If that completes it, it is finished at once, between ticks: everyone on it is freed, the
+  completed line and the averted or put-down line are logged with the present day,
+  `GameState.threat` becomes `null`, and the task leaves `tasks`. Those freed can be given any
+  task before the next tick, and so lose no day.
+- This is the only way in which a task is finished outside a tick.
 
 This replaces the earlier rule that a subordinate left a task only when it was
 finished.
 
 **A task that loses its last worker** by a move or an injury stays in `tasks` with its
 progress. It waits as any unassigned task does (K8, step 1): no paused line, no draws.
-Any free subordinate can take it, and so can one who moves to it if it is the response
-task. (Roadmap, Stage C, "An injured subordinate"; `threats.md`, H7)
+Any free subordinate can take it, unless K7, check 5 refuses it, and so can one who moves to
+it if it is the response task. (Roadmap, Stage C, "An injured subordinate"; `threats.md`, H7)
 
 ## Edge cases
 
@@ -433,7 +601,25 @@ task. (Roadmap, Stage C, "An injured subordinate"; `threats.md`, H7)
   threat ends and another forms, an assignment to `response` goes to the new task.
 - **Injured between two days.** `injured_days` goes down before task work, so someone at
   1 is refused before the tick and accepted after it. (`threats.md`, H7)
-- **A freeze.** Only the work is skipped. Every paying task keeps its progress, its
+- **Progress lost on a granting task.** A roll above what is still needed gives one favour, or
+  15 days of informants, and no more. The task goes back to exactly 0. (K8)
+- **A worker on a granting task is injured.** They leave it, and it keeps its progress and its
+  other workers. If nobody is left it waits, with no paused line. (K11)
+- **From a granting task to the response task.** This is allowed, as from any other task. The
+  granting task keeps its progress and its other workers. The way back is refused. (K7)
+- **Two granting tasks finished on the same day.** Each is handled in list order, gives what it
+  grants and writes its own line. Both stay in `tasks`. (K8)
+- **A task that arrives.** Before that, its id is unknown and check 3 refuses it. It is worked on
+  the next tick at the earliest. (K3)
+- **A second threat, or a second tribute.** The task it would bring is already in `tasks`, so
+  there is no line, and its progress and workers stay as they are. (K3)
+- **`Informant Network` finished while informants are active.** The days left are replaced by
+  15, not added to them. (K8)
+- **A granting task finished on a frozen day.** It gives what it grants as usual. (K8, open
+  question 17)
+- **A full bank with somebody on the task.** Only a test that sets the fields can make this. The
+  tick does not look at the bank, so the work goes on. (K7)
+- **A freeze.** Only the work of paying tasks is skipped. Every paying task keeps its progress, its
   workers and their order, whether it is skill-based or duration-based. (Roadmap,
   Stage C, "A work freeze")
 - **A missing worker on a frozen paying task.** The task is skipped before missing
@@ -443,8 +629,8 @@ task. (Roadmap, Stage C, "An injured subordinate"; `threats.md`, H7)
   game sets it only to `Balance.FREEZE_DAYS`. (`threats.md`, H7)
 - **The response task is finished on a frozen day.** It ends the threat as usual, and
   does not lift the freeze. (K8)
-- **Progress above the requirement.** It is lost, on every kind of task. A paying task
-  goes back to exactly 0 and does not carry the extra over. (Stage B, "resets the task to 0%")
+- **Progress above the requirement.** It is lost, on every kind of task. A paying or
+  granting task goes back to exactly 0 and does not carry the extra over. (Stage B, "resets the task to 0%")
 - **A worker still to come when the task is finished.** They do nothing that day,
   and are freed with the others. Because they make no draws, every later draw that
   day is the same as if they had not been assigned.
@@ -456,8 +642,8 @@ task. (Roadmap, Stage C, "An injured subordinate"; `threats.md`, H7)
 - **Task that requires 0 progress**, or has a duration of 0:
   - It is complete as soon as it is created. (`Task.is_complete`)
   - It cannot be assigned. (`GameState.assign_subordinate_to_task`)
-  - The next tick removes it from `tasks`. There is no log line, no payout even if
-    it is a paying task, and it is not added to `completed_tasks`.
+  - The next tick removes it from `tasks`. There is no log line, no payout or grant even if
+    it is a paying or granting task, and it is not added to `completed_tasks`.
     (`GameState.advance_tick`)
   - Its percentage divides by zero, which is an error in the prototype.
     (`Task.completion_percentage`) In Godot it is
@@ -480,8 +666,9 @@ task. (Roadmap, Stage C, "An injured subordinate"; `threats.md`, H7)
   looks only at the task that `current_task` names. If that task is not in `tasks`, or
   does not list them, there is nothing to take off and the move goes on.
 - **Finished task still selected.** The task choice on screen can still hold a
-  task that has since been finished. If it pays, assigning to it works. If not, it
-  is refused by K7, check 3. (`GDSAGui._assign_task`)
+  task that has since been finished. If it pays, assigning to it works. If it is a granting
+  task it works too, unless its bank is now full. If it is neither, it is refused by K7,
+  check 3. (`GDSAGui._assign_task`)
 - **Several completions in one tick.** Each is handled in list order, with its own
   payout. Plain and response tasks are removed together at the end.
   (`GameState.advance_tick`)
@@ -511,7 +698,7 @@ the one that checks `Balance`. Set any starting progress a test asks for directl
 
 1. Do the starting-list setup, with the second and third subordinates.
 2. Set the seed from this table and tick once. It is now day 2, the threat has formed,
-   and the response task is last in `tasks`.
+   and `tasks` is `quota`, `harvest`, `audit`, `response`, `informants`.
 
 | Threat | Small | Large |
 |---|---|---|
@@ -523,8 +710,22 @@ the one that checks `Balance`. Set any starting progress a test asks for directl
    `tribute.days_until_due` to 100, and clear `events_log`.
 4. Set seed 1.
 
-The test then makes its own changes. The next tick is day 3. `threat.days_left` is 3 or
+The test then makes its own changes. The next tick is day 3. `informants` stays at progress
+0 with nobody on it unless a test says otherwise. `threat.days_left` is 3 or
 4 at this point, so nothing strikes on day 3 unless the test sets it lower.
+
+**Granting setup**, where a test asks for it:
+
+1. Do the starting-list setup, with the second and third subordinates.
+2. Add the three granting tasks of K3 with `add_task`, in the order `informants`, `garrison`,
+   `nobles`. Use 10, 15 and 20 for `required_progress`, not `Balance`.
+3. Set seed 1.
+
+`tasks` is then `quota`, `harvest`, `audit`, `informants`, `garrison`, `nobles`. It is day 1,
+and the next tick is day 2. No threat forms on Day 2 with seed 1.
+
+**Tuning.** The lines, days and limits in the tests of Stage D are for today's `Balance`. T55
+is the one that checks the numbers of the tasks.
 
 **Other systems.** A tick also draws for resources, feeds the population, does the
 threat step, and may log hunger, tribute or an event (`daily-tick.md`). These come after
@@ -536,9 +737,11 @@ the other systems off.
 0.08, or 0.24 on a hungry day, after the meal. The values below include that draw. With
 these seeds:
 
-- A large bandit raid forms on Day 3 in T14, T34 and T37. It adds a response task at the
-  end of `tasks`, which changes nothing those tests check.
-- In every other test no threat forms, apart from the one that the response setup makes.
+- A large bandit raid forms on Day 3 in T14, T34 and T37. It adds a response task and then
+  Informant Network at the end of `tasks`, and two lines to the log. None is a task line, and
+  none changes anything that those tests check.
+- In every other test no threat forms, apart from the one that the response setup makes and
+  the one in T68.
 - No random event happens in any test in this file, so none depends on the list of
   events.
 
@@ -584,7 +787,7 @@ seed of the first, so that no threat adds a task to the list it checks.
 - Steps: assign `agent` to `first`, then to `second_task`.
 - Expect: `true`, then `false`. The agent's `current_task` is `first`.
 
-**`test_task_cannot_be_assigned_to_two_agents`** (K7, check 5)
+**`test_task_cannot_be_assigned_to_two_agents`** (K7, check 6)
 
 - Setup: add the second subordinate, and task `exclusive`, "Exclusive Task",
   Logistics, required 100.
@@ -616,9 +819,10 @@ All use the standard setup unless they say otherwise.
 **T1 (K1, K3). Defaults.** Add a task with only id `t`, name "T" and area
 Security. Expect `tasks` to hold one task with that id, name and area, progress
 0, required 10, `assigned_subordinates` empty, `description` `""`,
-`duration_ticks` -1, `payout_type` -1, `payout_amount` 0 and `is_response` `false`.
-`events_log` is empty. Then add one with all nine arguments, the last `true`:
-`is_response` is `true`.
+`duration_ticks` -1, `payout_type` -1, `payout_amount` 0, `is_response` `false` and `grant`
+`NONE`. `events_log` is empty. Then add one with nine arguments, the last `true`:
+`is_response` is `true` and `grant` is `NONE`. Then add one with all ten, the last two `false`
+and `NOBLES_FAVOUR`: `is_response` is `false`, `grant` is `NOBLES_FAVOUR` and it is not paying.
 
 **T2 (K3). Duration sets the requirement.** Add a task with `required_progress`
 99 and `duration_ticks` 5. Expect required 5 and duration 5. Then add another
@@ -627,7 +831,7 @@ task: it is last in `tasks`. Then add one with `payout_type` `BIOLOGICS` and
 
 **T3 (K4, K5). Starting tasks.** Construct a `GameState` and change nothing.
 Expect three `tasks` that match both tables in K5 exactly, in that order, each with
-progress 0, nobody assigned and `is_response` `false`:
+progress 0, nobody assigned, `is_response` `false` and `grant` `NONE`:
 
 | `id` | `required_progress` | `duration_ticks` | `payout_type` | `payout_amount` |
 |---|---|---|---|---|
@@ -666,9 +870,9 @@ afterwards every `current_task`, `assigned_subordinates`, progress value,
 | `second` | `done` | check 3, already completed |
 | `second` | `z` | check 3, complete but still in `tasks` |
 | `agent` | `b` | check 4 |
-| `second` | `a` | check 5, a plain task |
+| `second` | `a` | check 6, a plain task |
 
-Check 2 is tested in T48.
+Check 2 is tested in T48, and check 5 in T59.
 
 **T6 (K7). Repeating an assignment.** Add `a`, Logistics, required 100, and set
 its progress to 7. Assign `agent` to `a` twice. Both return `true`. After the
@@ -884,7 +1088,7 @@ subordinate. In this order:
 | Assign | Returns | Why |
 |---|---|---|
 | `agent` to `audit` | `true` | |
-| `second` to `audit` | `false` | check 5 |
+| `second` to `audit` | `false` | check 6 |
 | `agent` to `quota` | `false` | check 4 |
 | `second` to `quota` | `true` | |
 | `second` to `harvest` | `false` | check 4 |
@@ -950,14 +1154,16 @@ paying 12 Materials. Assigning `agent` returns `false`. Tick once. `tasks` and
 ### The response task, moving, injury and the freeze
 
 All of these use the response setup. Unless a test names another, the threat is the
-small gang raid. "Quota", "harvest", "audit" and "response" are the tasks with those ids.
+small gang raid. "Quota", "harvest", "audit" and "response" are the tasks with those ids. Stage D added a task
+or a line to the results of T39 to T45, T47, T49, T52 and T54. It changed no draw, no resource
+value and no Next.
 
 **T39 (K3, K4). The response task.** Do the response setup for each of its six seeds, but
-stop before step 3. Expect four tasks, `quota`, `harvest`, `audit` and `response`, in that
-order. The last has the name, description and area of K3, `is_response` `true`, progress 0,
+stop before step 3. Expect five tasks, `quota`, `harvest`, `audit`, `response` and `informants`,
+in that order. `response` has the name, description and area of K3, `is_response` `true`, progress 0,
 nobody assigned, `duration_ticks` -1, `payout_type` -1 and `payout_amount` 0. It needs 12
 for the three small threats and 24 for the three large ones; take both numbers from
-`Balance`. The other three have `is_response` `false`. `completed_tasks` is empty.
+`Balance`. The other four have `is_response` `false`. `completed_tasks` is empty.
 
 **T40 (K7, K8, K9). One, two and three workers.** Assign the workers in the order given.
 Every assignment returns `true`. Tick once.
@@ -970,7 +1176,8 @@ Every assignment returns `true`. Tick once.
 
 There is one progress line for each roll and no other line, for example
 `Day 3: Second Administrator made 8 progress on Stop the Gang Raid`. All the workers stay
-on the task, in the same order. Repeat the first row with the agent's Logistics and
+on the task, in the same order. `tasks` is still the five of T39, and the other four are at 0
+with nobody. Repeat the first row with the agent's Logistics and
 Intelligence pools empty: the result is the same, so Security was rolled.
 
 **T41 (K8, K9, K10). Finished, with nobody or somebody still to come.** Set the response
@@ -989,11 +1196,12 @@ In the first three rows the whole log is:
 Day 3: Test Administrator made 4 progress on Stop the Gang Raid
 Day 3: Task 'Stop the Gang Raid' completed!
 Day 3: The small underhive gang raid was averted.
+Day 3: NEW TASK: Court the Garrison is now available.
 ```
 
-In the last row it is three progress lines and the same two lines after them. In all four:
+In the last row it is three progress lines and the same three lines after them. In all four:
 
-- `tasks` is `quota`, `harvest`, `audit`. `completed_tasks` is empty, so the response task
+- `tasks` is `quota`, `harvest`, `audit`, `informants`, `garrison`. `completed_tasks` is empty, so the response task
   is in neither list. `threat` is `null`.
 - Every `current_task` is `""`, also that of `second` in rows 2 and 3, who took no turn.
 - Nothing was paid. In the first three rows resources are (101, 98, 21), and in the last
@@ -1009,13 +1217,15 @@ log is:
 Day 3: Test Administrator made 4 progress on Put Down the Riot
 Day 3: Task 'Put Down the Riot' completed!
 Day 3: The small riot was put down after 2 days.
+Day 3: NEW TASK: Court the Garrison is now available.
 ```
 
 **T43 (K7, K11). Moved from a paying task with another worker on it.** Set quota's progress
 to 7. Assign `agent`, then `second`, to quota. Then assign `agent` to `response`: it returns
 `true`. Expect at once:
 
-- Quota has progress 7 and `["second"]`. Response has progress 0 and `["agent"]`.
+- Quota has progress 7 and `["second"]`. Response has progress 0 and `["agent"]`. Harvest, the
+  audit and `informants` have progress 0 and nobody, here and after the tick.
 - `agent` has `response` as `current_task`, and `second` has `quota`.
 - `events_log` is empty and the generator's `state` has not changed.
 
@@ -1030,13 +1240,15 @@ Day 3: Test Administrator made 1 progress on Stop the Gang Raid
 
 **T44 (K7, K11). Moved from a paying task held alone.** Set quota's progress to 7 and assign
 `agent` to quota, then to `response`. Both return `true`. Quota has progress 7 and nobody.
-Tick once. Quota is unchanged, response is at 4, Next is 926, and the whole log is
+Tick once. Quota is unchanged, response is at 4, harvest, the audit and `informants` are at 0
+with nobody, Next is 926, and the whole log is
 `Day 3: Test Administrator made 4 progress on Stop the Gang Raid`. There is no paused line.
 
 **T45 (K7, K11). Moved from the audit.** Set the audit's progress to 3. Assign `agent` to
 `audit`, then to `response`. Both return `true`, and the audit has progress 3 and nobody.
 Assigning `second` to `audit` now returns `true`. Tick once. The audit is at 4 with
-`second`, response is at 4 with `agent`, Next is 926, and the whole log is:
+`second`, response is at 4 with `agent`, quota, harvest and `informants` are at 0 with nobody,
+Next is 926, and the whole log is:
 
 ```
 Day 3: Second Administrator made 1 progress on Test Action: Administrative Audit
@@ -1049,8 +1261,8 @@ Day 3: Test Administrator made 4 progress on Stop the Gang Raid
 
 **T47 (K7). Repeating an assignment to the response task.** Assign `second` to quota, then
 `agent` and `second` to `response`, then `agent` to `response` again. All return `true`. The
-list is `["agent", "second"]`, not `["second", "agent"]`, and quota has nobody. Repeating
-it once more leaves both tasks, both `current_task` fields, the log and the generator's
+list is `["agent", "second"]`, not `["second", "agent"]`, and quota, harvest, the audit and
+`informants` have nobody. Repeating it once more leaves all the tasks, both `current_task` fields, the log and the generator's
 `state` as they were.
 
 **T48 (K7, check 2). An injured subordinate.** Set the `injured_days` of `agent` to 1.
@@ -1069,7 +1281,8 @@ Day 3: Second Administrator made 1 progress on Test Action: Administrative Audit
 Day 3: Third Administrator made 1 progress on Stop the Gang Raid
 ```
 
-- Quota is still at 7 and harvest at 3. The audit is at 1 and response at 1.
+- Quota is still at 7 and harvest at 3. The audit is at 1 and response at 1. `informants` is at
+  0 with nobody.
 - `frozen_days` is 0. Resources are (101, 98, 21).
 
 The first still has `agent` on quota. The generator's `state` is the same in both, so the
@@ -1083,7 +1296,7 @@ Day 4: Second Administrator made 1 progress on Test Action: Administrative Audit
 Day 4: Third Administrator made 3 progress on Stop the Gang Raid
 ```
 
-Quota is at 9, the audit at 2 and response at 4.
+Quota is at 9, the audit at 2, response at 4 and `informants` at 0.
 
 **T50 (edge case: `frozen_days` above 1).** Set `frozen_days` to 2 and quota's progress to 7,
 and assign `agent` to quota. Tick three times. After Days 3, 4 and 5 `frozen_days` is 1, 0
@@ -1098,8 +1311,9 @@ only task line is
 
 **T52 (K8, edge case). Finished on a frozen day.** Set `frozen_days` to 1 and the response
 task's progress to 8. Assign `second` to quota and `agent` to `response`. Tick once. The
-whole log is the three lines of T41, Next is 52, `threat` is `null` and `frozen_days` is 0.
-Quota is at 0 with `second` still on it.
+whole log is the four lines of T41, Next is 52, `threat` is `null` and `frozen_days` is 0.
+`tasks` is `quota`, `harvest`, `audit`, `informants`, `garrison`, all at 0. `second` is still on
+quota, and nobody is on the others.
 
 **T53 (K11). A task loses a worker to injury.** Small riot. Set `threat.days_left` to 1 and
 quota's progress to 2. Assign the workers to quota, set the seed and tick once. The riot
@@ -1115,44 +1329,292 @@ line is ever logged.
 
 **T54 (K4, K11). A raid strikes.** Set `threat.days_left` to 1 and the response task's
 progress to 3. Assign `agent`, then `third`, to `response`. Tick once. Next is 130, `tasks` is
-`quota`, `harvest`, `audit`, `completed_tasks` is empty, `threat` is `null`, every
+`quota`, `harvest`, `audit`, `informants`, `garrison`, `completed_tasks` is empty, `threat` is `null`, every
 `current_task` is `""`, and the whole log is:
 
 ```
 Day 3: Test Administrator made 4 progress on Stop the Gang Raid
 Day 3: Third Administrator made 1 progress on Stop the Gang Raid
 Day 3: The small underhive gang raid struck and took 15 Biologics.
+Day 3: NEW TASK: Court the Garrison is now available.
 ```
 
+### Granting tasks
+
+These use the granting setup unless they say otherwise. Resources are written as (Materials,
+Biologics, Minerals). "The banks" are `informant_days`, `soldiers_favours` and
+`nobles_favours`, in that order. Logs are complete and exact.
+
+**T55 (K1, K3, K4). Each task arrives.** Run three states, and do what the row says.
+
+| Task | Setup | Steps | `tasks` afterwards | Resources | Next |
+|---|---|---|---|---|---|
+| `informants` | response setup, steps 1 and 2 only | none | `quota`, `harvest`, `audit`, `response`, `informants` | (52, 27, 20) | 588 |
+| `garrison` | response setup, with `threat.days_left` 1 | tick once | `quota`, `harvest`, `audit`, `informants`, `garrison` | (101, 82, 21) | 730 |
+| `nobles` | starting-list setup, with `tribute.days_until_due` 1 | tick once | `quota`, `harvest`, `audit`, `nobles` | (21, 27, 21) | 130 |
+
+The whole logs, in the same order:
+
+```
+Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.
+Day 2: NEW TASK: Informant Network is now available.
+```
+
+```
+Day 3: The small underhive gang raid struck and took 15 Biologics.
+Day 3: NEW TASK: Court the Garrison is now available.
+```
+
+```
+Day 2: Imperial tribute of 30 Materials paid.
+Day 2: NEW TASK: Court the Noble Houses is now available.
+```
+
+The task that arrived is last in `tasks`, `has_task` is `true` for its id, and it was `false`
+before the step that brought it. Its fields are:
+
+| `id` | `name` | `required_progress` | `grant` | `description` |
+|---|---|---|---|---|
+| `informants` | Informant Network | 10 | `INFORMANTS` | Build a web of informants who warn of threats sooner |
+| `garrison` | Court the Garrison | 15 | `SOLDIERS_FAVOUR` | Win a favour from the soldiers of the garrison |
+| `nobles` | Court the Noble Houses | 20 | `NOBLES_FAVOUR` | Win a favour from the noble houses |
+
+All three have area Intelligence, progress 0, nobody assigned, `duration_ticks` -1,
+`payout_type` -1, `payout_amount` 0 and `is_response` `false`, and are not paying. Take the three
+numbers from `Balance` in the test.
+
+**T56 (K7, K8, K9). One, two and three workers.** Do every row for `garrison` and again for
+`nobles`. Empty the agent's Logistics and Security pools, so that only Intelligence can give
+progress. Assign the workers in the order given. Every assignment returns `true`. Tick once.
+
+| Assigned, in order | Rolls, in order | Progress | Resources | Next |
+|---|---|---|---|---|
+| `agent` | 4 | 4 | (51, 28, 21) | 52 |
+| `second`, `agent` | 8, 1 | 9 | (52, 27, 20) | 588 |
+| `third`, `agent`, `second` | 1, 1, 10 | 12 | (52, 28, 22) | 586 |
+
+The log is one progress line for each roll, for example
+`Day 2: Second Administrator made 8 progress on Court the Garrison`. The workers stay on the
+task in the same order, and the banks are 0, 0, 0.
+
+For `informants` the first two rows are the same. In the third row the third worker's roll
+finishes it, 12 against 10. Progress is 0, all are freed, the banks are 15, 0, 0, resources and
+Next are as in the table, and the log is:
+
+```
+Day 2: Third Administrator made 1 progress on Informant Network
+Day 2: Test Administrator made 1 progress on Informant Network
+Day 2: Second Administrator made 10 progress on Informant Network
+Day 2: Task 'Informant Network' completed! Informants are active for 15 days.
+```
+
+**T57 (K8, K9, K10). Finished, with a worker still to come.** For each of the three tasks, set
+its progress to 4 below what it needs, and again to 2 below. Each time, run it with `agent`
+alone, and again with `agent` then `second`. Tick once. The agent rolls 4. In all four runs of
+one task the result is the same:
+
+| Task | Whole log after `Day 2: Test Administrator made 4 progress on <task name>` | Banks | `required_progress` after |
+|---|---|---|---|
+| `informants` | `Day 2: Task 'Informant Network' completed! Informants are active for 15 days.` | 15, 0, 0 | 10 |
+| `garrison` | `Day 2: Task 'Court the Garrison' completed! +1 soldiers' favour.` | 0, 1, 0 | 15 |
+| `nobles` | `Day 2: Task 'Court the Noble Houses' completed! +1 nobles' favour.` | 0, 0, 1 | 30 |
+
+- Next is 52 every time, so `second` made no draw. Every `current_task` is `""`.
+- Progress is 0, also in the runs where 2 of the 4 were lost. Resources are (51, 28, 21).
+- `tasks` still holds the six tasks in the same order, and `completed_tasks` is empty.
+- Assigning `agent` to the same task again returns `true`.
+
+**T58 (K8). The nobles' rising price.** On one state, do this three times. Set the progress of
+`nobles` to the start value, assign `agent` to it (returns `true`), set seed 1, tick once, and
+then set `nobles_favours` back to 0.
+
+| Day | Start | Needs | Roll | Progress after | Needs after |
+|---|---|---|---|---|---|
+| 2 | 16 | 20 | 4 | 0 | 30 |
+| 3 | 26 | 30 | 4 | 0 | 40 |
+| 4 | 36 | 40 | 4 | 0 | 50 |
+
+Each day logs the two lines of T57 for `nobles`, with its own day number, and nothing else.
+After each tick, before the reset, `nobles_favours` is 1. At the end set the progress to 15:
+`completion_percentage` is 30.0.
+
+**T59 (K7, check 5). A full bank.** Do it once with `garrison` and `soldiers_favours` as the
+task and its bank, and `nobles` as the other task; and once with `nobles` and `nobles_favours`,
+and `garrison` as the other task.
+
+1. Set the bank to 2. Assigning each of the three subordinates to the task returns `false` and
+   changes nothing, as in T5.
+2. Assigning `agent` and then `second` to the other task returns `true` both times.
+3. Set the bank to 1. Assigning `third` to the task returns `true`. Assigning `agent` to it
+   returns `false`, because `agent` is busy (check 4).
+4. On a new state with the bank at 1, set `injured_days` of `agent` to 1. Assigning `agent` to
+   the task returns `false`, and assigning `second` returns `true`.
+5. On a new state with the bank at 1, set the task's progress to 4 below what it needs, assign
+   `agent` and tick once. The bank is 2, nobody is on the task, and assigning `agent` or
+   `second` to it returns `false`. Assigning `agent` to `informants` returns `true`.
+
+**T60 (K7, K8). Informant Network while informants are active.** Set `informant_days` to 5 and
+the progress of `informants` to 6. Assigning `agent` to it returns `true`. Tick once: the agent
+rolls 4, and `informant_days` is 15, not 19 or 20. Tick again: it is 14.
+
+**T61 (K8). A frozen day.** Make two states. In both, set `frozen_days` to 1 and quota's progress
+to 7, and assign `second` to `garrison` and `third` to `informants`. In the first only, also
+assign `agent` to quota. Tick both once. In both the whole log is:
+
+```
+Day 2: Third Administrator made 1 progress on Informant Network
+Day 2: Second Administrator made 9 progress on Court the Garrison
+```
+
+Quota is at 7, `informants` at 1 and `garrison` at 9. `frozen_days` is 0, resources are
+(52, 27, 20) and Next is 588. The first state still has `agent` on quota.
+
+Then, on a new state, set `frozen_days` to 1 and the progress of `nobles` to 16, and assign
+`agent` to it. Tick once. The log, banks and Next are those of T57 for `nobles`.
+
+**T62 (K11). A worker on a granting task is injured.** Use the response setup for a small riot.
+Set `threat.days_left` to 1 and the progress of `informants` to 2. Assign the workers to
+`informants`, set the seed and tick once. The riot breaks out and injures `agent`. Then tick
+again.
+
+| Seed | Workers | Rolls on Day 3 | `informants` after Day 3 | `informants` after Day 4 | Next |
+|---|---|---|---|---|---|
+| 24 | `agent`, `second` | 1, 4 | 7, `["second"]` | 0, nobody | 401 |
+| 7 | `agent` | 6 | 8, nobody | 8, nobody | 261 |
+
+After Day 3 the `current_task` of `agent` is `""`, and their `injured_days` is 3. For seed 24 the
+whole log is:
+
+```
+Day 3: Test Administrator made 1 progress on Informant Network
+Day 3: Second Administrator made 4 progress on Informant Network
+Day 3: The small riot has broken out.
+Day 3: The riot injured Test Administrator, who cannot be assigned for 3 days.
+Day 4: Second Administrator made 4 progress on Informant Network
+Day 4: Task 'Informant Network' completed! Informants are active for 15 days.
+Day 4: The riot froze work. Paying tasks will not advance tomorrow.
+```
+
+For seed 7 the only task line is `Day 3: Test Administrator made 6 progress on Informant Network`.
+
+**T63 (K7, K11). Moved from a granting task to the response task.** Use the response setup. Set
+the progress of `informants` to 5, assign `agent` and then `second` to it, and then `agent` to
+`response`. All return `true`. At once, `informants` has progress 5 and `["second"]`, and response
+has 0 and `["agent"]`. The log is empty and the generator's `state` has not changed. Tick once.
+Next is 130, `informants` is at 0 with nobody, response is at 4 with `agent`, and the log is:
+
+```
+Day 3: Test Administrator made 4 progress on Stop the Gang Raid
+Day 3: Second Administrator made 9 progress on Informant Network
+Day 3: Task 'Informant Network' completed! Informants are active for 15 days.
+```
+
+Assigning `agent` to `informants` now returns `false` (check 4). Then repeat from the start
+without `second`: after the tick `informants` is at 5 with nobody, response is at 4, Next is 926,
+and the first line above is the whole log.
+
+**T64 (K8). Two granting tasks on the same day.** Set the progress of `informants` and of
+`garrison` to 6. Assign `second` to `garrison`, then `agent` to `informants`. Tick once. The log is:
+
+```
+Day 2: Test Administrator made 4 progress on Informant Network
+Day 2: Task 'Informant Network' completed! Informants are active for 15 days.
+Day 2: Second Administrator made 9 progress on Court the Garrison
+Day 2: Task 'Court the Garrison' completed! +1 soldiers' favour.
+```
+
+The banks are 15, 1, 0. Both tasks are at 0, still in the same places, and all are freed.
+Resources are (52, 27, 20) and Next is 588.
+
+**T65 (K3, K8). Worked from the next tick.** Use the response setup. Assigning `agent` to
+`garrison` returns `false` (check 3). Set the response task's progress to 8, assign `agent` to
+`response` and tick once. The log is the four lines of T41, so `garrison` arrived on Day 3 and has
+no progress line. Assigning `agent` to `garrison` and `second` to `informants` now returns `true`.
+Tick again. `informants` is at 2, `garrison` at 6 and Next is 411. The new lines are:
+
+```
+Day 4: Second Administrator made 2 progress on Informant Network
+Day 4: Test Administrator made 6 progress on Court the Garrison
+```
+
+**T66 (K11). A favour finishes the response task.** Use the response setup, then add `garrison` as
+in step 2 of the granting setup. Set `soldiers_favours` to 1 and assign `agent`, then `second`, to
+`response`. Call `call_in_garrison()`: it returns `true`. Without a tick:
+
+- Every `current_task` is `""`, `threat` is `null`, and `tasks` is `quota`, `harvest`, `audit`,
+  `informants`, `garrison`. `completed_tasks` is empty.
+- The generator's `state` has not changed. The log is:
+
+```
+Day 2: A soldiers' favour was called in. The garrison made 12 progress on Stop the Gang Raid.
+Day 2: Task 'Stop the Gang Raid' completed!
+Day 2: The small underhive gang raid was averted.
+```
+
+Assigning `agent` to quota returns `true`. Tick once. The only new line is
+`Day 3: Test Administrator made 4 progress on Foundry Quota`, and Next is 52.
+
+**T67 (K11). A favour does not finish it.** As T66, but with the large gang raid and the response
+task's progress at 3. After the call it is at 15 of 24 with `["agent", "second"]`, `threat` is not
+`null`, and the log is only the first line of T66. Assigning `agent` to quota returns `false`. Tick
+once. Next is 588, all are freed, and the new lines are:
+
+```
+Day 3: Test Administrator made 4 progress on Stop the Gang Raid
+Day 3: Second Administrator made 9 progress on Stop the Gang Raid
+Day 3: Task 'Stop the Gang Raid' completed!
+Day 3: The large underhive gang raid was averted.
+```
+
+**T68 (K3, K4). No second arrival.** Three states, each with the task that would arrive already
+in `tasks`.
+
+| Setup | Steps | Whole log | Next |
+|---|---|---|---|
+| response setup, then add `garrison` as in T66, its progress 5; response's progress 8 | assign `agent` to `response`, tick once | the first three lines of T41 | 52 |
+| granting setup with seed 63, progress of `informants` 5 | tick once | `Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.` | 588 |
+| granting setup, `tribute.days_until_due` 1 | tick once | `Day 2: Imperial tribute of 30 Materials paid.` | 130 |
+
+No id is in `tasks` twice. The progress of 5 is kept in the first two. In the second, `tasks` is
+the six of the granting setup and then `response`.
+
 ## What these changes touch
+
+This is about the Stage D rules. The Stage C ones are built.
 
 **Files in `scripts/`:**
 
 | File | Change |
 |---|---|
-| `scripts/sim/sim_task.gd` | `is_response`, and the ninth argument (K1, K3) |
-| `scripts/sim/game_state.gd` | `add_task` (K3), assignment and moving (K7), task work and the freeze (K8), finishing the response task (K8 to K10) |
+| `scripts/sim/sim_task.gd` | `Grant`, `grant`, and the tenth argument (K1, K3) |
+| `scripts/sim/game_state.gd` | `add_task`, `has_task` and the arrivals (K3), the full bank (K7), finishing a granting task and the arrival after task work (K8, K9) |
 
-They also need `Threat`, `GameState.threat`, `GameState.frozen_days`,
-`Subordinate.injured_days` and the new constants, which other specs own. Nothing in
-`scripts/ui/` breaks.
+They also need `informant_days`, `soldiers_favours`, `nobles_favours` and the new constants,
+which `favours.md` owns.
 
-**Existing tests that break.** Found by running the whole suite on a throwaway build with
-the Stage C rules. On their own, the rules in this file break none: no test there has a
-threat, a freeze or an injury. These break once the threat step runs as well:
+**Existing tests that break.** Found by running the whole suite on a throwaway build with the
+Stage D rules. All of them break because a task or an arrival line is now there. With only the new
+lists and lines of this spec put in, they all pass.
 
-| File | Method | Why |
+| File | Method | What is new |
 |---|---|---|
-| `tests/test_tasks.gd` | `test_duration_task_completes_on_fifth_tick_and_releases_agent` | A threat forms on Day 3 and adds a task. Use seed 3 |
-| `tests/test_tasks.gd` | `test_t27_the_same_task_again` | The daily draw moves the later rolls. New seed and values |
-| `tests/test_tasks.gd` | `test_t29_three_workers_over_two_days` | The same. New rolls on Day 3 |
-| `tests/test_tasks.gd` | `test_t35_the_audit_finishes_as_before` | A threat forms on Day 3 and adds a task. Use seed 3 |
-| `tests/test_balance.gd` | `test_t24_simple_policy`, `test_t25_exact_last_days` | The policy assigns an injured subordinate, which K7, check 2 now refuses, and the test stops at any refusal. `daily-tick.md` owns the new policy and values |
+| `tests/test_tasks.gd` | `test_t39_the_response_task` | `informants` in the lists |
+| `tests/test_tasks.gd` | `test_t40_one_two_and_three_workers` | `informants` in the lists |
+| `tests/test_tasks.gd` | `test_t41_finished_with_nobody_or_somebody_still_to_come` | the arrival line, `informants` and `garrison` |
+| `tests/test_tasks.gd` | `test_t42_a_riot_is_put_down` | the arrival line, `informants` and `garrison` |
+| `tests/test_tasks.gd` | `test_t43_moved_from_a_shared_paying_task` | `informants` in the lists |
+| `tests/test_tasks.gd` | `test_t44_moved_from_a_paying_task_held_alone` | `informants` in the lists |
+| `tests/test_tasks.gd` | `test_t45_moved_from_the_audit` | `informants` in the lists |
+| `tests/test_tasks.gd` | `test_t47_repeating_an_assignment_to_the_response_task` | `informants` in the lists |
+| `tests/test_tasks.gd` | `test_t49_a_frozen_day_and_the_day_after` | `informants` in the lists |
+| `tests/test_tasks.gd` | `test_t52_finished_on_a_frozen_day` | the arrival line, `informants` and `garrison` |
+| `tests/test_tasks.gd` | `test_t54_a_raid_strikes` | the arrival line, `informants` and `garrison` |
+| `tests/test_tasks.gd` | `test_a_move_from_a_task_that_is_gone` | `informants` in the lists |
 
-- `test_t1_defaults`, `test_t3_starting_tasks` and `test_t5_refusals` in
-  `tests/test_tasks.gd` still pass, but T1, T3 and T5 now ask for more.
-- The threat step also moves the draws in tests of other files that have nothing to do
-  with tasks. The specs those tests belong to list them.
+- No test in `tests/test_sim_task.gd` breaks. The new argument is last and has a default.
+- `test_t1_defaults` and `test_t3_starting_tasks` in `tests/test_tasks.gd`, and `test_t1_defaults`
+  in `tests/test_sim_task.gd`, still pass, but T1 and T3 now ask for `grant` as well.
+- Tests in other files break for the same reason. The specs those tests belong to list them.
 
 ## Open questions
 
@@ -1194,3 +1656,15 @@ builder.
     subordinate. Default: keep that.
 16. **Are the descriptions of the two paying tasks good?** Default: the wording in K5, with
     no numbers.
+17. **Does a work freeze stop the granting tasks?** Default: no. The roadmap says that a freeze
+    stops paying tasks, and a granting task is not one.
+18. **Are the wording of the arrival and completed lines, and the three descriptions, good?**
+    Default: the wording in K3 and K9.
+19. **Where in the day does a new task arrive?** The roadmap gives only the event. Default:
+    straight after the event's own line, or after all task work when a threat is averted or put
+    down. It is always at the end of the list.
+20. **Which refusal comes first when several apply?** Every refusal looks the same to the player.
+    Default: injured, then unknown task, then busy, then a full bank.
+21. **Can a busy subordinate be moved to a granting task?** Default: no. Stage C allows it only
+    for the response task.
+22. **Does the nobles' price ever stop rising or come down?** Default: no.
