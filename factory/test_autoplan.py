@@ -70,7 +70,10 @@ class AutoplanTest(unittest.TestCase):
         for _ in range(3):
             self.c.claim("b", "builder")
             self.c.report(oid, "b", "fail", "broken")
-        self.assertIn("blocked", self.auto().step())
+        reason = self.auto().step()
+        self.assertIn("blocked", reason)
+        self.assertIn("Why: broken", reason)
+        self.assertIn("unblock --order %d" % oid, reason)
 
     def test_warns_when_no_worker_covers_a_waiting_role(self):
         self.c.submit("spec", "revise a spec")
