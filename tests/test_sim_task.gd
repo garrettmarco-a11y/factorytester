@@ -1,6 +1,6 @@
 extends RefCounted
 ## Tests T1, T2, T4, T17 and T18 from hub/specs/tasks.md, as far as they concern
-## the task record alone. The rest need GameState and belong to a later order.
+## the task record alone. The rest need GameState and are in test_tasks.gd.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 # Plain numbers for the governance areas, as SimTask stores them.
@@ -46,6 +46,7 @@ func test_t1_defaults() -> String:
 		"payout_type": -1,
 		"payout_amount": 0,
 		"is_paying": false,
+		"is_response": false,
 	})
 
 
@@ -80,6 +81,25 @@ func test_k3_all_arguments_of_a_paying_task() -> String:
 		"payout_type": 2,
 		"payout_amount": 7,
 		"is_paying": true,
+		"is_response": false,
+	})
+
+
+func test_k3_all_arguments_of_a_response_task() -> String:
+	var task := SimTask.new("r", "R", SECURITY, 12, "Text", -1, -1, 0, true)
+	return _check_fields("K3 response", task, {
+		"id": "r",
+		"name": "R",
+		"area": 1,
+		"progress": 0,
+		"required_progress": 12,
+		"assigned_subordinates": [],
+		"description": "Text",
+		"duration_ticks": -1,
+		"payout_type": -1,
+		"payout_amount": 0,
+		"is_paying": false,
+		"is_response": true,
 	})
 
 

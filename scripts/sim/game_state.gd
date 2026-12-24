@@ -2,7 +2,7 @@ class_name GameState
 extends RefCounted
 ## The whole simulation. One call to advance_tick moves it forward by one day.
 ## Specs: hub/specs/daily-tick.md (G1 to G8) and hub/specs/tasks.md (K3 to K5
-## and K7 to K10).
+## and K7 to K11).
 
 ## What ended the game. Only one cause can ever be set.
 enum GameOverCause { NONE, TRIBUTE, FAMINE }
@@ -15,9 +15,11 @@ var population := Population.new()
 var subordinates: Array[Subordinate] = []
 ## Active tasks, in the order they are worked.
 var tasks: Array[SimTask] = []
-## Finished tasks that do not pay, in order of completion. A paying task stays
-## in `tasks` and starts again.
+## Finished plain tasks, in order of completion. A paying task stays in `tasks`
+## and starts again, and a finished response task is in neither list.
 var completed_tasks: Array[SimTask] = []
+## Days of task work still to come on which paying tasks stand still.
+var frozen_days: int = 0
 ## Oldest line first. Lines are only ever added.
 var events_log: Array[String] = []
 var tribute := ImperialTribute.new()
@@ -35,6 +37,7 @@ func _init(p_rng: RandomNumberGenerator) -> void:
 ## Each task needs a different id. A duration of 0 or more makes the task
 ## duration-based and replaces required_progress. A payout_amount above 0 makes
 ## it a paying task, which needs a ResourceStockpile.ResourceType as payout_type.
+## A response task must have no payout and no duration.
 func add_task(
 	id: String,
 	name: String,
@@ -44,14 +47,17 @@ func add_task(
 	duration_ticks: int = -1,
 	payout_type: int = -1,
 	payout_amount: int = 0,
+	is_response: bool = false,
 ) -> void:
 	tasks.append(SimTask.new(id, name, area, required_progress, description, duration_ticks,
-			payout_type, payout_amount))
+			payout_type, payout_amount, is_response))
 
 
 ## Returns false and changes nothing if either is unknown, if the task is
-## complete, if the subordinate has another task, or if the task does not pay and
-## someone else is on it. A paying task takes any number of subordinates.
+## complete, if the subordinate has another task and this is not the response
+## task, or if the task is plain and someone else is on it. Paying tasks and the
+## response task take any number of subordinates. A busy subordinate is moved to
+## the response task; the task they leave keeps its progress and other workers.
 ## Repeating an existing assignment returns true and changes nothing.
 func assign_subordinate_to_task(subordinate_id: String, task_id: String) -> bool:
 	var subordinate := _find_subordinate(subordinate_id)
@@ -60,11 +66,17 @@ func assign_subordinate_to_task(subordinate_id: String, task_id: String) -> bool
 	var task := _find_open_task(task_id)
 	if task == null:
 		return false
-	if subordinate.current_task != "" and subordinate.current_task != task_id:
+	var is_busy_elsewhere := subordinate.current_task != "" and subordinate.current_task != task_id
+	if is_busy_elsewhere and not task.is_response:
 		return false
 	var already_assigned := task.assigned_subordinates.has(subordinate_id)
-	if not task.is_paying and not task.assigned_subordinates.is_empty() and not already_assigned:
+	var is_shared := task.is_paying or task.is_response
+	if not is_shared and not task.assigned_subordinates.is_empty() and not already_assigned:
 		return false
+	if is_busy_elsewhere:
+		for other in tasks:
+			if other.id == subordinate.current_task:
+				other.assigned_subordinates.erase(subordinate_id)
 	subordinate.current_task = task_id
 	if not already_assigned:
 		task.assigned_subordinates.append(subordinate_id)
@@ -96,6 +108,9 @@ func advance_tick() -> void:
 	for task in tasks:
 		_work_task(task)
 	_remove_complete_tasks()
+	# After all the work, so that the whole day was frozen.
+	if frozen_days > 0:
+		frozen_days -= 1
 	resources.generate_daily(rng)
 	events_log.append_array(population.eat(resources, day))
 	if is_game_over():
@@ -120,10 +135,13 @@ func _add_starting_tasks() -> void:
 
 
 ## One day of work on this task. Its workers take turns in the order they were
-## assigned, until it is complete. Never changes `tasks`, so that the caller can
-## loop over them.
+## assigned, until it is complete. Paying tasks are skipped while work is frozen.
+## Never changes `tasks`, so that the caller can loop over them.
 func _work_task(task: SimTask) -> void:
 	if task.assigned_subordinates.is_empty() or task.is_complete:
+		return
+	# Before looking for missing workers, who stay on a frozen task.
+	if task.is_paying and frozen_days > 0:
 		return
 	var workers := _drop_missing_workers(task)
 	if workers.is_empty():
@@ -154,8 +172,8 @@ func _drop_missing_workers(task: SimTask) -> Array[Subordinate]:
 	return workers
 
 
-## Frees every worker. A paying task pays and goes back to 0; any other is
-## listed as completed and stays complete.
+## Frees every worker. A paying task pays and goes back to 0. The others stay
+## complete, and only a plain one is listed as completed.
 func _finish_task(task: SimTask, workers: Array[Subordinate]) -> void:
 	for worker in workers:
 		worker.current_task = ""
@@ -165,13 +183,14 @@ func _finish_task(task: SimTask, workers: Array[Subordinate]) -> void:
 		resources.add(task.payout_type, task.payout_amount)
 		task.progress = 0
 		line += " +%d %s." % [task.payout_amount, ResourceStockpile.type_name(task.payout_type)]
-	else:
+	elif not task.is_response:
 		completed_tasks.append(task)
 	events_log.append(line)
 
 
-## A paying task that was just finished is back at 0, so it stays. Also drops
-## tasks that required 0 progress, which are never listed as completed.
+## A paying task that was just finished is back at 0, so it stays. A finished
+## response task and tasks that required 0 progress are dropped here without ever
+## being listed as completed.
 func _remove_complete_tasks() -> void:
 	var remaining: Array[SimTask] = []
 	for task in tasks:

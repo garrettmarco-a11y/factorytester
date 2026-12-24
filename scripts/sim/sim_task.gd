@@ -1,7 +1,7 @@
 class_name SimTask
 extends RefCounted
 ## A piece of work in one governance area: its progress, who works on it
-## and what it pays.
+## and what finishing it does. It is paying, the response task, or plain (K2).
 ## Spec: hub/specs/tasks.md, rules K1, K3 (required progress) and K6.
 
 var id: String
@@ -19,6 +19,9 @@ var duration_ticks: int = -1
 var payout_type: int = -1
 ## Paid each time the task is finished.
 var payout_amount: int = 0
+## True only for the response task, the one that stops a threat. Any number of
+## workers may share it. It has no payout and no duration.
+var is_response: bool = false
 
 ## Read-only. A paying task repeats and takes any number of workers.
 var is_paying: bool:
@@ -49,6 +52,7 @@ func _init(
 	p_duration_ticks: int = -1,
 	p_payout_type: int = -1,
 	p_payout_amount: int = 0,
+	p_is_response: bool = false,
 ) -> void:
 	id = p_id
 	name = p_name
@@ -58,3 +62,4 @@ func _init(
 	duration_ticks = p_duration_ticks
 	payout_type = p_payout_type
 	payout_amount = p_payout_amount
+	is_response = p_is_response
