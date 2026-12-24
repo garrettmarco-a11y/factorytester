@@ -47,6 +47,24 @@ The prototype is not a complete or balanced game. Current values and random even
 
 The broader concept includes population contentment, food production and distribution, upkeep, production chains, security threats, orthodoxy and heresy, Imperial Senate politics, budget and tithe pressures, hidden systems, and a possible hidden AGI/narrative revelation. These belong to later milestones and should not be implemented ahead of the roadmap.
 
+### What finishing a task may grant
+
+The owner's intended model, to be built up over several stages. Only the first
+item is approved, in Stage B.
+
+- A one-off payout of resources. (Stage B.)
+- Progress towards unlocking the sub-systems related to that task.
+- Experience for the subordinate who did it.
+- A lasting improvement.
+
+### How the domains are meant to matter
+
+- **Logistics** produces what the city and the Imperium consume.
+- **Security** assignments reduce the chance of riots and raids.
+- **Intelligence** tasks reveal information and improve relations.
+- **Biologics** feed the population, in proportion to its size.
+- **Trading** between resources will come through random events.
+
 ## Tone
 
 The setting is grimdark space feudalism: a vast and decaying empire, oppressive obligations, scarce resources, compromised institutions, and morally uncomfortable administrative trade-offs. The tone should emerge through systems and reports rather than requiring every feature to be elaborate.
