@@ -115,6 +115,9 @@ In a whole day these come last, after the income draws and any draws of the thre
   none takes anything. (`GameState._generate_random_event`)
 - **A threat and an event on the same day.** Both can happen. The threat's line comes
   first. (`daily-tick.md`)
+- **A new task and an event on the same day.** A line that says a new task is available also
+  comes before the event's line, because the event check is the last step of the day.
+  (`hub/decisions.md`, Stage D, "Complexity deepens as the game goes on"; `favours.md`, F2)
 - **The same event on consecutive days** is allowed. Nothing remembers past
   events. (`GameState._generate_random_event`)
 
@@ -126,8 +129,8 @@ Biologics, Minerals). Each case starts with a new stockpile, (50, 30, 20), and a
 empty log unless it says otherwise.
 
 Seeded values were produced with Godot 4.8 stable, by a throwaway copy of the simulation
-with these rules and the threat step. Python gives different numbers for the same seed, so
-compare the two versions by draws, never by seed.
+with these rules and the threat step. T7 was run again with the Stage D rules in place. Python
+gives different numbers for the same seed, so compare the two versions by draws, never by seed.
 
 "Next" is what `rng.randi_range(1, 1000)` returns on the same generator straight
 after the call. It fails if a draw was missed or added.
@@ -225,7 +228,9 @@ the event check.
 | 42 | 3, 1, 2 | `merchant_convoy` | (53, 27, 22) | `Day 2: Merchant convoy arrives with trade opportunities.` | 10 |
 | 5 | 3, 2, 2 | `heretic_cell` | (53, 28, 22) | `Day 2: Heretic cell discovered in the manufacturing district.` | 760 |
 
-*A threat forms on the same day.* The log is the threat's line, then the event's.
+*A threat forms on the same day.* The log is three lines: the threat's line,
+`Day 2: NEW TASK: Informant Network is now available.`, and the event's line. The second is new
+in Stage D (`favours.md`, F2). It makes no draw, so the results and Next are as before.
 
 | Seed | Income | Event | Result | Next |
 |---|---|---|---|---|
@@ -238,7 +243,16 @@ seed 551. The riot takes three draws to form and the raid takes four.
 
 ### Existing tests that must change
 
-The list came from running every existing test against the throwaway copy.
+**Stage D** breaks one method in `tests/test_random_events.gd`. The list came from running every
+existing test against a throwaway copy with the Stage D rules. With only the new line put into
+T7, every test in the file passes there.
+
+| Method | Why | New values in |
+|---|---|---|
+| `test_t7_inside_a_day` | The logs for seeds 189 and 551 gain the arrival line | T7 |
+
+**Stage C** broke the ones below, and they have been changed since. That list came from running
+every existing test against the throwaway copy of that stage.
 
 In `tests/test_random_events.gd`:
 

@@ -15,7 +15,7 @@ Sources:
   now the authority on its own behaviour, and `reference/` is only a record.
 
 This spec also holds the table of all the Stage B balance numbers (R7). The Stage C
-ones are in `threats.md`.
+ones are in `threats.md` and the Stage D ones in `favours.md`.
 
 Related specs:
 
@@ -26,6 +26,7 @@ Related specs:
 - `random-events.md`: the random events, one of which adds Minerals.
 - `threats.md`: raids and riots, which can take Biologics or Materials, and the Stage C
   balance numbers.
+- `favours.md`: the Stage D balance numbers.
 - `main-screen.md`: screen layout and exact wording.
 
 ## What the player sees
@@ -68,7 +69,7 @@ daily generation; giving it one is a porting choice that changes no behaviour.
 Two classes are new in Stage B:
 
 - `Balance` lives in `scripts/sim/balance.gd` and holds only balance constants: those in
-  R7 and those in `threats.md`.
+  R7, those in `threats.md` and those in `favours.md`.
 - `Population` extends `RefCounted` and lives in `scripts/sim/population.gd`.
   `GameState.population` holds the game's one `Population`.
 
@@ -140,8 +141,9 @@ the meal does not shift the draws of any day it does not end.
 
 ### R7. The balance numbers
 `Balance` is the one home of the balance numbers. These eleven constants are the Stage B
-ones. `threats.md` has the table of the rest, which Stage C adds. (`hub/decisions.md`,
-Stage B, "Balance numbers live in one script", and Stage C, "The numbers")
+ones. `threats.md` has the table of those that Stage C adds, and `favours.md` the table of the
+nine that Stage D adds. (`hub/decisions.md`, Stage B, "Balance numbers live in one script", and
+Stages C and D, "The numbers")
 
 | Constant | Value | Meaning | Rule in |
 |---|---|---|---|
@@ -154,8 +156,8 @@ Stage B, "Balance numbers live in one script", and Stage C, "The numbers")
 | `HUNGRY_DAYS_LIMIT` | 3 | Hungry days in a row that end the game | R12 |
 | `FIRST_TRIBUTE_DAYS` | 7 | Days until the first tribute is due in a new game, so it is handled on Day 8 | `imperial-tribute.md` |
 | `FIRST_TRIBUTE_AMOUNT` | 30 | Materials due at the first tribute | `imperial-tribute.md` |
-| `TRIBUTE_INTERVAL` | 10 | Days from a paid tribute to the next one | `imperial-tribute.md` |
-| `TRIBUTE_GROWTH` | 10 | Materials added to the amount due after each paid tribute | `imperial-tribute.md` |
+| `TRIBUTE_INTERVAL` | 10 | Days from a paid tribute to the next one, unless that one is delayed | `imperial-tribute.md` |
+| `TRIBUTE_GROWTH` | 10 | Materials added to the amount due after each paid tribute that is not held | `imperial-tribute.md` |
 
 No other script in `scripts/` repeats one of these numbers, in code or in a
 comment. It uses the constant instead. The same digits with another meaning are
@@ -405,8 +407,8 @@ the city has starved".
 **T18 (R11, R12, seeded). Whole days.** Construct a `GameState` with a generator,
 empty its `tasks` and set Biologics to 0. Set that generator's `seed` to 6, then
 advance three days. No tribute falls due, no threat forms and no random event happens.
-(The seed used to be 1. In Stage C that seed forms a threat on Day 3, which would add a
-line to the log.)
+(The seed used to be 1. Since Stage C that seed forms a threat on Day 3, which would add
+lines to the log.)
 
 | Day | Income | Result | `hungry_days` | `game_over_cause()` |
 |---|---|---|---|---|
@@ -428,7 +430,7 @@ The food eaten is that day's income, so a meal before income fails this test.
 **T19 (R6, R7), by reading the code.** The verifier checks that:
 
 - `balance.gd` holds the eleven constants in R7 with those values. The others in it are
-  the ones listed in `threats.md`.
+  the ones listed in `threats.md` and `favours.md`.
 - No other script in `scripts/` states one of those numbers with that meaning, as
   a literal, a default value, a second constant or in a comment. Search for each
   value and for each use of `Balance.`.
@@ -439,8 +441,13 @@ Tests may write the numbers out, as the expected values above do.
 
 ### Existing tests that must change
 
-Stage C breaks one method that belongs to this spec. The list came from running every
-existing test against the throwaway copy.
+**Stage D breaks none.** Every method in `tests/test_resource_stockpile.gd` and
+`tests/test_population.gd` was run against a throwaway copy of the simulation with the Stage D
+rules, and passes. The two that run whole days, `test_t8_one_day` and `test_t18_whole_days`,
+keep their logs too: no threat forms and no tribute is paid in them, so no task arrives.
+
+**Stage C** broke one method that belongs to this spec, and it has been changed since. The list
+came from running every existing test against the throwaway copy of that stage.
 
 | File | Method | Why | New values in |
 |---|---|---|---|
