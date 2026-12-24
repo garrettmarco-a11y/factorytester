@@ -14,7 +14,8 @@ Sources:
   entry under "Stage B" in `hub/decisions.md` that decides it. The Godot game is
   now the authority on its own behaviour, and `reference/` is only a record.
 
-This spec also holds the table of all the Stage B balance numbers (R7).
+This spec also holds the table of all the Stage B balance numbers (R7). The Stage C
+ones are in `threats.md`.
 
 Related specs:
 
@@ -22,7 +23,9 @@ Related specs:
   famine ends the game.
 - `tasks.md`: tasks that pay Materials or Biologics.
 - `imperial-tribute.md`: paying Materials as tribute.
-- `random-events.md`: events that add or remove resources.
+- `random-events.md`: the random events, one of which adds Minerals.
+- `threats.md`: raids and riots, which can take Biologics or Materials, and the Stage C
+  balance numbers.
 - `main-screen.md`: screen layout and exact wording.
 
 ## What the player sees
@@ -64,7 +67,8 @@ daily generation; giving it one is a porting choice that changes no behaviour.
 
 Two classes are new in Stage B:
 
-- `Balance` lives in `scripts/sim/balance.gd` and holds only the constants in R7.
+- `Balance` lives in `scripts/sim/balance.gd` and holds only balance constants: those in
+  R7 and those in `threats.md`.
 - `Population` extends `RefCounted` and lives in `scripts/sim/population.gd`.
   `GameState.population` holds the game's one `Population`.
 
@@ -135,8 +139,9 @@ The Stage B additions, `take_up_to`, `food_needed` and `eat`, make no draws, so
 the meal does not shift the draws of any day it does not end.
 
 ### R7. The balance numbers
-`Balance` is the one home of the Stage B numbers. It holds exactly these eleven
-constants. (`hub/decisions.md`, "Balance numbers live in one script")
+`Balance` is the one home of the balance numbers. These eleven constants are the Stage B
+ones. `threats.md` has the table of the rest, which Stage C adds. (`hub/decisions.md`,
+Stage B, "Balance numbers live in one script", and Stage C, "The numbers")
 
 | Constant | Value | Meaning | Rule in |
 |---|---|---|---|
@@ -178,7 +183,7 @@ It serves the rule that on a hungry day "the rest is eaten".
 - **Stock is less than `amount`:** it takes the whole stock and leaves 0.
 
 The other two stockpiles do not change. `subtract` (R3) is not changed: it still
-refuses a loss larger than the stock, so random events work as before.
+refuses a loss larger than the stock.
 
 ### R11. The daily meal
 `eat(stockpile, day)` is called once per day, after that day's income and before
@@ -231,8 +236,8 @@ Day <day>: FAMINE: The city has starved.
   the city has the 4 it needs. The day is not a hungry day and leaves 0.
 - **A payout on the same day feeds the city.** Tasks are worked before the meal.
   (`hub/decisions.md`, "The population eats"; `daily-tick.md`)
-- **Food riots come after the meal.** They can leave too little for the next day,
-  never for the same day. (`daily-tick.md`)
+- **Threats come after the meal.** A gang raid, or a riot that destroys food, can leave
+  too little for the next day, never for the same day. (`threats.md`, `daily-tick.md`)
 - **`take_up_to` outside normal play.** With an amount of 0 or less, a stock of 0
   or less, or an unknown type, it changes nothing and returns 0. So a meal from a
   stock below 0 is a hungry day with `had 0`, and the stock stays as it is.
@@ -253,7 +258,8 @@ Expected values are for the constants in R7. If the owner tunes one, the tests
 that depend on it change with it.
 
 Seeded values were produced with Godot 4.8 stable; those that include the meal
-came from a throwaway copy of the simulation with these rules. Python gives different
+came from a throwaway copy of the simulation with these rules, the threat step and the
+three random events of Stage C. Python gives different
 numbers for the same seed, so compare the two versions by draws, never by seed.
 
 **T1 (R1).** `ResourceType` has exactly `MATERIALS` 0, `BIOLOGICS` 1 and
@@ -308,7 +314,7 @@ stockpile with the same generator. The result is (72, 47, 27).
 **T8 (R5).** Construct a `GameState` with a generator and add no tasks. Set that
 generator's `seed` to 1, then advance one day. The stockpile is (51, 27, 21): the
 income is 1, 1 and 1, and the meal takes 4 Biologics. The events log is empty. No
-tribute is due that day, and with this seed no random event happens.
+tribute is due that day, and with this seed no threat forms and no random event happens.
 
 **T9 (R6).** With seed 1, note `rng.state`, then add 7 Materials, subtract 20
 Materials, subtract 100 Minerals and take up to 100 Biologics. `rng.state` is
@@ -397,21 +403,23 @@ the city has starved".
 `false` after every meal and no line contains `FAMINE`. The meal from 5 leaves 1.
 
 **T18 (R11, R12, seeded). Whole days.** Construct a `GameState` with a generator,
-empty its `tasks` and set Biologics to 0. Set that generator's `seed` to 1, then
-advance three days. No tribute falls due and no random event happens.
+empty its `tasks` and set Biologics to 0. Set that generator's `seed` to 6, then
+advance three days. No tribute falls due, no threat forms and no random event happens.
+(The seed used to be 1. In Stage C that seed forms a threat on Day 3, which would add a
+line to the log.)
 
 | Day | Income | Result | `hungry_days` | `game_over_cause()` |
 |---|---|---|---|---|
-| 2 | 1, 1, 1 | (51, 0, 21) | 1 | `NONE` |
-| 3 | 3, 2, 2 | (54, 0, 23) | 2 | `NONE` |
-| 4 | 2, 1, 2 | (56, 0, 25) | 3 | `FAMINE` |
+| 2 | 2, 1, 2 | (52, 0, 22) | 1 | `NONE` |
+| 3 | 3, 2, 2 | (55, 0, 24) | 2 | `NONE` |
+| 4 | 3, 2, 1 | (58, 0, 25) | 3 | `FAMINE` |
 
 The log is exactly:
 
 ```
 Day 2: The city went hungry. It needed 4 Biologics and had 1.
 Day 3: The city went hungry. It needed 4 Biologics and had 2.
-Day 4: The city went hungry. It needed 4 Biologics and had 1.
+Day 4: The city went hungry. It needed 4 Biologics and had 2.
 Day 4: FAMINE: The city has starved.
 ```
 
@@ -419,8 +427,8 @@ The food eaten is that day's income, so a meal before income fails this test.
 
 **T19 (R6, R7), by reading the code.** The verifier checks that:
 
-- `balance.gd` holds the eleven constants in R7 with those values, and nothing
-  else.
+- `balance.gd` holds the eleven constants in R7 with those values. The others in it are
+  the ones listed in `threats.md`.
 - No other script in `scripts/` states one of those numbers with that meaning, as
   a literal, a default value, a second constant or in a comment. Search for each
   value and for each use of `Balance.`.
@@ -431,17 +439,15 @@ Tests may write the numbers out, as the expected values above do.
 
 ### Existing tests that must change
 
-The meal breaks these 15 methods. The list came from running every existing test
-against a throwaway copy of the game with only the rules in this spec added. The
-other Stage B rules break more tests; their own specs list those.
+Stage C breaks one method that belongs to this spec. The list came from running every
+existing test against the throwaway copy.
 
-| File | Methods | New values in |
-|---|---|---|
-| `tests/test_resource_stockpile.gd` | `test_t8_one_day` | T8 above |
-| `tests/test_random_events.gd` | `test_t7_inside_a_day` | `random-events.md`, T7 |
-| `tests/test_daily_tick.gd` | `test_t3_step_order`, `test_t8_same_seed_same_result`, `test_t9_log_is_never_trimmed`, `test_t11_parity_scenario_a`, `test_t12_parity_scenario_b`, `test_t13_parity_scenario_c`, `test_t14_failing_tick`, `test_t15_nothing_changes_after_a_miss` | `daily-tick.md` |
-| `tests/test_imperial_tribute.gd` | `test_t8_always_paid`, `test_t10_missing_a_later_tribute`, `test_t13_once_per_tribute` | `imperial-tribute.md` |
-| `tests/test_main_screen.gd` | `test_t28_walkthrough`, `test_t32_game_over` | `main-screen.md` |
+| File | Method | Why | New values in |
+|---|---|---|---|
+| `tests/test_population.gd` | `test_t18_whole_days` | The threat check adds draws on Days 2 and 3 | T18 above |
+
+`test_t8_one_day` in `tests/test_resource_stockpile.gd` also runs a whole day. It still
+passes, with the same values. No other method in these two files runs a whole day.
 
 ## Open questions
 
