@@ -70,6 +70,9 @@ Decided by the owner on 2026-12-24.
 - **Informants give earlier warning of threats.** Intelligence is meant to reveal any event in advance; threats are the only events worth preparing for so far.
 - **The soldiers' favour** sends the garrison against the current threat.
 - **The nobles' favour has two uses:** delay a tribute, or hold the next demand at the same amount. The delay is limited to once per tribute and each nobles' favour costs more than the last, because an unlimited delay let simulated games run on without end.
+- **Favours do not expire** (owner, 2026-12-24). A banked favour waits until it is called in. Lapsing favours may come with relations that go wrong.
+- **The low Materials alert is given again after a delay** (owner, 2026-12-24). If a tribute is delayed, the alert fires again when the new countdown reaches 3 days with Materials still below the amount due. This overrides the default in `hub/specs/favours.md`, open question 11, which gave no second warning.
+- **A work freeze does not stop Intelligence tasks** (owner, 2026-12-24). It stops paying tasks only.
 - **Relations cannot go wrong yet.** They will later, and favours are built with that in mind.
 - **The numbers** are in `hub/roadmap.md` under Stage D and live in `scripts/sim/balance.gd`. In simulation, informants and the garrison raise the share of threats averted from about 79% to over 90% without lengthening the game; holding the tribute with nobles' favours lengthens the median game from about Day 108 to about Day 168.
 
