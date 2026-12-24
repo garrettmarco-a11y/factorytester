@@ -1,7 +1,7 @@
 # The main screen
 
 One window shows the state of the game and lets the player run the clock, assign
-subordinates to tasks and start again.
+subordinates to tasks, call in favours and start again.
 
 **Authority.** The Godot game is the authority on its own behaviour. Most rules
 came from the `GDSAGui` class in `reference/grimdark_system_admin.py`, which is now
@@ -11,8 +11,10 @@ as `_set_speed` means `GDSAGui._set_speed`.
 `hub/decisions.md` overrides the prototype. Where a rule follows "Changes from the
 prototype" there, it says **Changed** and names the entry. Where it follows "Stage B"
 there, it says **Stage B** and names the entry; where it follows "Stage C", it says
-**Stage C**. "Roadmap" means the acceptance lines under "Stage C" in `hub/roadmap.md`,
-followed by the line's first words.
+**Stage C**, and where it follows "Stage D", **Stage D**. "Roadmap" means the acceptance
+lines under "Stage C" in `hub/roadmap.md`, followed by the line's first words, and "Roadmap
+D" means those under "Stage D". A rule marked "default" is a working choice, listed under
+"Open questions".
 
 | Entry in `hub/decisions.md` | Rules here |
 |---|---|
@@ -30,6 +32,11 @@ followed by the line's first words.
 | Stage C, "Raids strike once and leave" and "Riots last until put down" | M2, M8, M10 |
 | Stage C, "Several subordinates may share a response task" | M8, M9 |
 | Stage C, "Injury is temporary" | M7, M9 |
+| Stage D, "Complexity deepens as the game goes on" | M2, M8, M10, M16 |
+| Stage D, "Informants give earlier warning of threats" | M2 |
+| Stage D, "Favours, not standing" and "Two factions to start" | M2, M8, M9, M17 |
+| Stage D, "The soldiers' favour" and "The nobles' favour has two uses" | M2, M8, M17 |
+| Stage D, "The low Materials alert is given again after a delay" | M14 |
 
 Related specs:
 
@@ -44,6 +51,8 @@ Related specs:
   are low.
 - `threats.md`: when a threat forms, counts down and strikes, what a riot does, the work
   freeze, and the log lines of all of these.
+- `favours.md`: when the three later tasks arrive, what informants do, the banked favours, what
+  each way of calling one in does, and the log lines of all of these.
 
 ## What the player sees
 
@@ -53,7 +62,8 @@ From top to bottom (`_create_widgets`):
    `Grimdark System Admin`. (`__init__`, `_create_widgets`)
 2. On the left, the status: the day, the tribute countdown, the population, what it
    eats each day, and warnings while the city is going hungry, while there is a threat,
-   and while work is frozen.
+   and while work is frozen. Below these, once the game has brought them: the informants, the
+   favours banked with the soldiers and the nobles, and the buttons that call a favour in.
 3. On the right, the controls: Play/Pause, Slow, Normal, Fast, the speed
    indicator, Single Tick and New Game.
 4. Four tabs, in this order: Resources, Subordinates, Tasks, Events Log.
@@ -67,6 +77,8 @@ The player can:
   put several subordinates on the same paying task, one at a time;
 - answer a threat the same way, with its task on the Tasks tab, also with subordinates who
   are busy elsewhere;
+- work for informants and favours, on tasks that appear on the Tasks tab as the game goes on;
+- call in a banked favour, with a button in the status;
 - read the whole log, back to its first entry;
 - start a new game.
 
@@ -78,8 +90,8 @@ too low 3 days before a tribute (M14), a tribute that was not paid, and a famine
 The last two end the game (M13).
 
 A hungry day does not stop the clock and has no message. It shows in the status and
-in the log. The same goes for everything a threat does (M16). The screen gives no advice
-and no forecast.
+in the log. The same goes for everything a threat does, for a task that appears, and for a
+favour that is called in (M16, M17). The screen gives no advice and no forecast.
 
 ## Rules
 
@@ -92,23 +104,35 @@ change the game: (`_advance_tick`, `_assign_task`, `_new_game`)
 |---|---|
 | A tick, from the clock or by hand | `game.advance_tick()` |
 | Assign | `game.assign_subordinate_to_task(subordinate_id, task_id)` |
+| Call in the garrison | `game.call_in_garrison()` |
+| Delay the tribute | `game.call_in_tribute_delay()` |
+| Hold the demand | `game.call_in_tribute_hold()` |
 | Launch, and New Game | `GameState.new(rng)` |
+
+These are six calls on the game, and the making of a new one. The three `call_in_` methods are
+**Stage D** (Favours, not standing).
 
 - It never sets a field of the simulation, and never decides for itself whether
   an assignment is allowed or a task is complete.
-- It asks the simulation three questions, which change nothing:
-  `game.is_game_over()`, `game.game_over_cause()` and
-  `game.tribute.is_low_materials_alert(game.resources)`. It never works out
-  an answer itself, for example from the days left, the Materials held or the number
-  of hungry days.
+- It asks the simulation these questions, which change nothing:
+  `game.is_game_over()`, `game.game_over_cause()`,
+  `game.tribute.is_low_materials_alert(game.resources)`, `game.has_task(id)`,
+  `game.can_call_in_garrison()`, `game.can_call_in_tribute_delay()` and
+  `game.can_call_in_tribute_hold()`. It never works out
+  an answer itself, for example from the days left, the Materials held, the number
+  of hungry days or the number of favours.
 - It shows how much the population eats by calling `game.population.food_needed()`,
   which changes nothing either. It never calls `eat`.
 - It reads `threat`, `frozen_days`, `injured_days` and `tasks` to show them, and never to
   decide anything. In particular it reads `injured_days` only to word a line or a message
   (M7, M9). Whether an assignment is accepted is always the answer of the call in the
   table. It never calls `Threat.form`. **Stage C**
-- `GameState` adds the starting tasks and the response task itself (`tasks.md`, K5
-  and K3), so the screen has no version of `_initialize_game_tasks`.
+- It reads `informant_days`, `soldiers_favours`, `nobles_favours` and `tribute.is_held` to show
+  them (M2), and the two numbers of favours and a task's `grant` to word a refusal (M9). It never
+  decides anything from them, and it never reads `tribute.is_delayed` or `tribute.alert_passed`.
+  **Stage D**
+- `GameState` adds the starting tasks, the response task and the three later tasks itself
+  (`tasks.md`, K5 and K3), so the screen has no version of `_initialize_game_tasks`.
 - The main screen makes one `RandomNumberGenerator` at launch, calls
   `randomize()` on it once, and passes the same one to every `GameState`. The
   prototype likewise never reseeds. (`__init__`, `_new_game`)
@@ -131,19 +155,30 @@ change the game: (`_advance_tick`, `_assign_task`, `_new_game`)
 | Threat, with no threat | empty |
 | Freeze, while `frozen_days` is above 0 | `[!] Work Frozen: paying tasks will not advance on the next day` |
 | Freeze, while `frozen_days` is 0 | empty |
+| Informants, while `informant_days` is above 0 | `Informants: active for <n> <unit>` |
+| Informants, while `informant_days` is 0 | `Informants: not active` |
+| Informants, before `Informant Network` has arrived | empty |
+| Soldiers | `Soldiers' Favours: <count> of <limit>` |
+| Soldiers, before `Court the Garrison` has arrived | empty |
+| Nobles, with no hold waiting | `Nobles' Favours: <count> of <limit>` |
+| Nobles, with a hold waiting | `Nobles' Favours: <count> of <limit> (hold waiting)` |
+| Nobles, before `Court the Noble Houses` has arrived | empty |
 
 The lines are always in this order: day, tribute, population, food, hunger, threat,
-freeze. The population, food and hunger lines are **Stage B** ("The population eats" and
-"Famine"). The last two are **Stage C** ("Threats count down", "Riots last until put
-down"). In a new game the last five read `Population: 4,000`,
-`Food: 4 Biologics eaten each day` and three empty lines.
+freeze, informants, soldiers, nobles. The population, food and hunger lines are **Stage B** ("The population eats" and
+"Famine"). The threat and freeze lines are **Stage C** ("Threats count down", "Riots last until
+put down"), and the last three are **Stage D**. In a new game the lines after the tribute read
+`Population: 4,000`, `Food: 4 Biologics eaten each day` and six empty lines.
 
 - `<days>` is `tribute.days_until_due` and `<amount>` is `tribute.amount`.
 - `[!] ` stands for the prototype's warning emoji.
 - `<unit>` is `day` when `<days>` is exactly 1, and `days` for every other number,
   including 0. **Changed** (Grammar): the prototype always writes `days`.
 - After a payment the line shows the next tribute at once, for example
-  `Imperial Tribute Due: 10 days (40 Materials)`. **Stage B** (Tribute climbs)
+  `Imperial Tribute Due: 10 days (40 Materials)`. **Stage B** (Tribute climbs) With a hold
+  waiting the amount is the same as before. **Stage D** (The nobles' favour has two uses)
+- After a delay it shows the new countdown at once, so its mark can go away and come back later.
+  It does not say that the tribute was delayed. (Default, open question 27)
 - After a missed tribute the countdown stays at 0 with the amount that was missed, so
   for the first one the line reads `[!] Imperial Tribute Due: 0 days (30 Materials)`
   until a new game. **Changed** (A failed tribute ends the game): the prototype never
@@ -160,8 +195,10 @@ down"). In a new game the last five read `Population: 4,000`,
   when the city has starved. A day with a full meal empties it.
 - The panel only shows these values. It does not compare the count with the limit, or
   the Biologics held with the food needed.
-- The hunger, threat and freeze lines keep their place while they are empty, so nothing
-  below the status moves when one appears or goes away.
+- The hunger, threat, freeze, informants, soldiers and nobles lines keep their place while they
+  are empty, so nothing below the status moves when one appears or goes away. For the soldiers and
+  nobles lines this includes the height of their buttons (M17). (Default, open questions 14
+  and 28)
 
 **The threat line.** **Stage C** (Threats count down; Roadmap, "A threat is announced")
 
@@ -191,6 +228,34 @@ down"). In a new game the last five read `Population: 4,000`,
 - After a freeze it is shown for one day: `frozen_days` is 1 after the day of the freeze
   and 0 again after the day that was lost.
 - After game over, the threat and freeze lines stay as the last day left them.
+
+**The informants line.** **Stage D** (Informants give earlier warning of threats; Roadmap D,
+"Finishing `Informant Network`")
+
+- Whether the task has arrived is the answer of `game.has_task("informants")`. The task never
+  leaves the list, so once the line is there it stays until New Game.
+- `<n>` is `informant_days`, and `<unit>` is `day` for 1, otherwise `days`. (Grammar)
+- On the day the task is finished the line reads `active for 15 days`, and one less each day after.
+  Today is one of these days (`favours.md`, F3). So at `active for 1 day` the last covered day has
+  just been played: a threat that forms on the next tick has the ordinary warning, and the line then
+  reads `Informants: not active`.
+- It has no `[!]` mark, in either form.
+- Informants also change the threat line, with no rule of its own: a threat that forms while they
+  are active starts at `strikes in 6 days` or `7 days`.
+
+**The two favour lines.** **Stage D** (Favours, not standing; Roadmap D, "The status panel shows
+the banked favours")
+
+- Whether they are shown is the answer of `game.has_task("garrison")` and
+  `game.has_task("nobles")`. Each depends on its own task only. Once there, a line stays until New
+  Game.
+- `<count>` is `game.soldiers_favours` or `game.nobles_favours`. `<limit>` is
+  `Balance.FAVOUR_LIMIT`. So the lines go from `0 of 2` to `2 of 2`.
+- ` (hold waiting)` is there exactly while `game.tribute.is_held` is `true`: from the press until
+  that tribute is paid. It is also shown with `0 of 2`.
+- The lines name neither the price of the next favour, which is on the Tasks tab, nor what a favour
+  does.
+- After game over the three lines stay as the last day left them.
 
 ### M3. The clock
 
@@ -340,8 +405,9 @@ Heading `ACTIVE TASKS`, then the assignment row (M9), then one entry per task in
 
 **The response task.** **Stage C** (Threats count down; Roadmap, "Each threat adds")
 
-While there is a threat, its task is in `game.tasks`, always last, so it is the last entry
-in the list and the last choice in the task box. It is shown by the table above like any
+While there is a threat, its task is in `game.tasks`. It is added at the end, and tasks that
+arrive later come after it: on the day of the first threat `Informant Network` is below it. The
+list and the task box show it wherever it stands. It is shown by the table above like any
 other task, with no special case. For example, with two workers:
 
 ```
@@ -356,8 +422,36 @@ Description: Drive off the outland bandits before they raid the Materials stores
 - **When it goes away,** by being finished or by a raid striking, the refresh after that
   tick no longer lists it. The player never sees it at 100%. The names of its workers no
   longer have a "Working on" part. What the boxes show is in M9.
+- **A garrison call that ends the threat** removes it at once, in the refresh after the press and
+  not after the next tick. The same holds for the choices in the task box. **Stage D** (The
+  soldiers' favour; Roadmap D, "A soldiers' favour")
+- **A garrison call that does not end it** adds 12 to its progress, and its workers stay.
 - If another threat forms on the day one is averted, the old entry is gone and the new
-  one is in its place, at 0.0% with no `Assigned to:` line.
+  one is at the end of the list, at 0.0% with no `Assigned to:` line.
+
+**Tasks that arrive.** **Stage D** (Complexity deepens as the game goes on; Roadmap D, "A new game
+shows only" and "All three are Intelligence tasks")
+
+`Informant Network`, `Court the Garrison` and `Court the Noble Houses` are not in the list of a new
+game. Each is there after the tick that brings it (`favours.md`, F2), as the last entry and the
+last choice at that moment, and stays until New Game. They too need no special case. For example:
+
+```
+Court the Garrison (Intelligence)
+12/15 (80.0%)
+Assigned to: Administrator Vex, Strategos Korrath, Courtier Illyana
+Description: Win a favour from the soldiers of the garrison
+```
+
+- They have no `Pays:` line: `payout_amount` is 0. What a task gives is in its description only.
+  (Default, open question 29)
+- One that has just been finished is still in its place, at 0.0% with no `Assigned to:` line, like
+  a paying task.
+- **The nobles' price rises.** The entry shows the task's present `required_progress`: `0/20 (0.0%)`
+  when it arrives, `0/30 (0.0%)` after the first favour, then `0/40 (0.0%)`. Calling a favour in does
+  not change it. (The nobles' favour has two uses; `favours.md`, F5)
+- A task whose bank is full looks like any other in the list and in the box. (Default, open
+  question 30)
 
 ### M9. Tasks tab: assigning
 
@@ -373,6 +467,9 @@ included, and nothing in the box marks them.
 refresh, a tick, an assignment and a new game all leave it alone, even when the
 chosen task is no longer among the choices; its name then stays visible in the
 box. (`_update_comboboxes` replaces only the choices.)
+
+A task that arrives therefore changes only the number of choices. The chosen task stays chosen, and
+an empty box stays empty. **Stage D** (Complexity deepens as the game goes on)
 
 A payout therefore leaves both boxes as they were. The paying task is still among the
 choices, so one press of Assign puts the same subordinate on the same task again.
@@ -391,11 +488,13 @@ choices, so one press of Assign puts the same subordinate on the same task again
   at a refresh, keep that task's present name. Otherwise, once the second threat had gone,
   the box would go back to the name of the first.
 - The subordinate box never changes because of a threat.
+- The table is the same when a garrison call ended the threat. It then holds at once, before the
+  next tick. **Stage D** (The soldiers' favour)
 
 **Several subordinates on one paying task.** One press assigns one subordinate. To add
 another, the player chooses that one in the first box, leaves the task box alone, and
 presses Assign again. Each press gives the ordinary success message, naming only the
-subordinate just assigned. The response task works the same way. After a payout everyone
+subordinate just assigned. The response task and the three later tasks work the same way. After a payout everyone
 on the task is free, and one press assigns again only the one still in the box. The
 screen does not count workers: the call in M1 decides what is accepted. (`tasks.md`, K7)
 
@@ -406,6 +505,7 @@ screen does not count workers: the call in M1 decides what is accepted. (`tasks.
 | Either box is empty, or both | `Assignment` | `Please select both a subordinate and a task` | no |
 | The call returns `true` | `Assignment` | `<subordinate name> assigned to <task name>` | yes |
 | The call returns `false`, and the subordinate's `injured_days` is above 0 | `Assignment Failed` | `<subordinate name> is injured and cannot be assigned for <n> <unit>` | no |
+| The call returns `false`, no injury, and the task is a faction's with a full bank | `Assignment Failed` | `<task name> cannot be assigned while the bank of <faction> favours is full` | no |
 | The call returns `false`, any other case | `Assignment Failed` | `Could not assign subordinate to task` | no |
 | The game is over (M13), whatever is chosen | none | none | no |
 
@@ -415,12 +515,31 @@ screen does not count workers: the call in M1 decides what is accepted. (`tasks.
 - **Moving a busy subordinate.** Assigning someone busy to the response task moves them
   there (`tasks.md`, K7). The message is the ordinary success message, and does not name
   the task they left. The refresh shows the move in both tabs. Every other assignment of a
-  busy subordinate gives the ordinary refusal. **Stage C** (Several subordinates may share
+  busy subordinate is refused, in the words of the table. **Stage C** (Several subordinates may share
   a response task)
 - **Injured.** `<n>` is `injured_days` and `<unit>` is `day` for 1, otherwise `days`. The
   screen always makes the call first, and reads `injured_days` only after a `false`, to
   choose the words. The message is the same whichever task was asked for, even one that is
   gone. **Stage C** (Injury is temporary)
+- **A full bank.** **Stage D** (Favours, not standing; Roadmap D, "Finishing `Court the
+  Garrison`"; the wording is a default, open question 26)
+  - The task is the one in `game.tasks` with the id that was asked for. It is a faction's with a full
+    bank in these two cases:
+
+    | `task.grant` | and | `<faction>` |
+    |---|---|---|
+    | `SOLDIERS_FAVOUR` | `soldiers_favours` is `Balance.FAVOUR_LIMIT` or more | `soldiers'` |
+    | `NOBLES_FAVOUR` | `nobles_favours` is `Balance.FAVOUR_LIMIT` or more | `nobles'` |
+
+  - So the message is `Court the Garrison cannot be assigned while the bank of soldiers' favours is
+    full`, or `Court the Noble Houses cannot be assigned while the bank of nobles' favours is full`,
+    each on one line and with no full stop.
+  - As with an injury, the screen makes the call first and reads these only after a `false`, to
+    choose the words. It never keeps an assignment back because a bank is full.
+  - The message for an injury comes first. With a full bank the message is this one also for a
+    subordinate who is busy elsewhere, because freeing them would not help. (Default, open question
+    31)
+  - `Informant Network` has no bank, so it never gives this message.
 - Each message has one OK button. Closing it does nothing else.
 - Refresh first, then show the message. The prototype does it the other way
   round, because its message holds up the code that follows; the Godot one does
@@ -446,6 +565,12 @@ Heading `EVENTS LOG`, then the log text. (`_create_events_tab`, `_update_events`
 - Threat lines are shown as they are too, with no mark or colour of their own, for example
   `Day 2: THREAT: A small riot is forming. It strikes in 3 days.` `threats.md` (H9) owns
   their words. **Stage C** (Threats count down)
+- The lines for a task that arrives, for one that gives informants or a favour, and for a favour
+  called in are shown as they are too, for example
+  `Day 2: NEW TASK: Informant Network is now available.` `favours.md` (F9) owns their words.
+  **Stage D** (Roadmap D, "A new game shows only" and "The status panel shows the banked favours")
+- The lines of a call are there right after the press, with the day that is shown, below those of
+  the last tick.
 
 **Where the view is after a refresh.** **Changed** (The whole log can be read):
 the prototype jumps to the end every time.
@@ -476,6 +601,8 @@ both boxes, and the clock controls. (`_update_display`)
 | After each tick, automatic or by hand | everything | `_advance_tick` |
 | After a successful assignment | everything | `_assign_task` |
 | After a new game | everything | `_new_game` |
+| After a favour is called in | everything | M17 |
+| A press of a favour button that the simulation refuses | nothing | M17 |
 | Play, Pause, or choosing a speed | the clock controls only | `_start_automation`, `_pause_automation`, `_set_speed` |
 | A press that is ignored after game over | nothing | M13 |
 
@@ -521,14 +648,17 @@ it is `true`:
 
 Until a new game is confirmed, and the same after both:
 
-- Play/Pause, Slow, Normal, Fast, Single Tick and Assign are disabled and do
-  nothing. The main screen also ignores these presses if they arrive anyway: it
+- Play/Pause, Slow, Normal, Fast, Single Tick, Assign and the three favour buttons are
+  disabled and do nothing. The main screen also ignores these presses if they arrive anyway: it
   changes nothing, refreshes nothing and shows no message.
 - New Game works. After Yes everything is enabled again. After No the game is
   still over.
 - The tabs can be opened, the lists and the log can be scrolled, and the two
   assignment boxes can be used.
 - The message does not come back, because no further tick can happen.
+- **The informants and favour lines** stay as the last day left them, and so do the favour buttons
+  that are shown, now disabled whatever is banked. New Game empties the lines and hides the
+  buttons. **Stage D** (`favours.md`, "Edge cases")
 - **With a threat open,** its line, its task and its workers, the freeze line and the
   injuries stay on screen as the last day left them, until New Game clears them. After a
   famine the countdown shows the same days as the day before, because that day never
@@ -537,15 +667,17 @@ Until a new game is confirmed, and the same after both:
 
 **Who knows what.** The main screen gives the clock controls the answer as an
 argument, because they never see the game. The Tasks tab already gets the game in
-`refresh`, and reads `game.is_game_over()` there. Neither decides anything, and
-both still report every press. Only the main screen ignores presses.
+`refresh`, and reads `game.is_game_over()` there. The status panel needs neither: its three
+buttons follow the `can_` methods, which are `false` after game over. None of them decides
+anything, and all three still report every press. Only the main screen ignores presses.
 
 ### M14. Low Materials alert
 
 **Changed** (Low Materials alert). The prototype has a pop-up for this that can
 never appear; see "Left out". Stage B leaves the rule as it was, but the amount it
 names now grows: 30 for the first tribute, 40 for the second, and so on (Tribute
-climbs).
+climbs). Stage D lets it come a second time for a tribute that was delayed (The low
+Materials alert is given again after a delay).
 
 After each tick, automatic or by hand, the screen asks
 `game.tribute.is_low_materials_alert(game.resources)`. If it is `true` and the game is
@@ -562,9 +694,24 @@ not over:
 
 - `<days>` is `tribute.days_until_due`, which is always 3 here, `<amount>` is
   `tribute.amount`, and `<materials>` is `resources.materials` after the tick.
-- The question is asked only after a tick. A refresh, an assignment, Play and New
-  Game never ask it. The countdown is at 3 after only one tick per tribute, so
-  the alert appears at most once per tribute.
+- The question is asked only after a tick. A refresh, an assignment, a favour called in, Play
+  and New Game never ask it. Without a delay the countdown is at 3 after only one tick per
+  tribute, so the alert appears at most once.
+- **After a delay it is given again.** The owner decided this: if a tribute is delayed, the alert
+  comes when the new countdown reaches 3 days with Materials still below the amount due. A tribute
+  can be delayed once, so the alert appears at most twice for it. **Stage D** (The low Materials
+  alert is given again after a delay; Roadmap D, "After a tribute is delayed")
+
+  | The delay is called in with | Alert before it | Alert after it |
+  |---|---|---|
+  | 4 days or more left | none yet | once, at 3 days, if Materials are short then |
+  | 3 days or fewer left | given at 3 days, if Materials were short then | once more, when the countdown is back at 3 days, if Materials are short then |
+
+- The screen has no part in this. It asks the same question after every tick and keeps no note of
+  earlier alerts. It relies on `is_low_materials_alert` being `true` whenever the countdown is at 3
+  with Materials below the amount.
+- A delay called in right after the alert's OK is the use the alert is made for: the countdown goes
+  from 3 to 8.
 - Afterwards play goes on as usual. Play runs the clock at the chosen speed after
   a full wait, and nothing else is disabled.
 - The alert is about the Materials held now, not a forecast. They may still grow
@@ -604,6 +751,54 @@ roadmap asks for no more. (Open question 16)
 The windows of M13 and M14 come as before on a day that also has a threat. A bandit raid
 can be the reason that Materials are low at 3 days, or that a tribute is missed.
 
+A task that arrives, a task that gives informants or a favour, and informants that run out open no
+window and do not stop the clock either. **Stage D** (Roadmap D, "A new game shows only", which asks
+for a log line; default, open question 25)
+
+### M17. Calling a favour in
+
+**Stage D** (Favours, not standing; The soldiers' favour; The nobles' favour has two uses; Roadmap
+D, "The status panel shows the banked favours")
+
+Three buttons in the status panel, each to the right of its faction's line:
+
+| Button | Line | Shown when | Enabled when | Call |
+|---|---|---|---|---|
+| `Call In Garrison` | soldiers | `has_task("garrison")` | `can_call_in_garrison()` | `call_in_garrison()` |
+| `Delay Tribute` | nobles | `has_task("nobles")` | `can_call_in_tribute_delay()` | `call_in_tribute_delay()` |
+| `Hold Demand` | nobles, after `Delay Tribute` | `has_task("nobles")` | `can_call_in_tribute_hold()` | `call_in_tribute_hold()` |
+
+- A button is shown exactly when its line is. While it cannot be used it is still shown, disabled.
+- The panel asks the methods in the table at every refresh. It does not look at the favours, the
+  threat or the tribute to find the answer itself. What makes each `true` is in `favours.md`, F6 to
+  F8. For the player it comes to this:
+
+| Button | Disabled when |
+|---|---|
+| `Call In Garrison` | no soldiers' favour is banked, or there is no threat, or the game is over |
+| `Delay Tribute` | no nobles' favour is banked, or this tribute was already delayed, or the game is over |
+| `Hold Demand` | no nobles' favour is banked, or a hold is waiting, or the game is over |
+
+**Pressing one:**
+
+1. The panel sends its signal. It changes nothing itself.
+2. The main screen ignores it if the game is over (M13). Otherwise it makes the call, once.
+3. If the call returns `true`, everything is refreshed. If it returns `false`, nothing happens: no
+   refresh and no message. In play this cannot come about, because the button is disabled.
+
+- **No question comes first and no message after.** The new lines in the log and the panel show the
+  result. (Default, open question 25)
+- **One press uses one favour.** The buttons do not move when a line changes, so a second click in the
+  same place never lands on another button: `Hold Demand` is disabled right after it is used, and
+  `Delay Tribute` too. `Call In Garrison` stays enabled while the threat goes on and another favour is
+  banked, so a second press there uses the second favour.
+- **The clock is not touched.** It stays running or paused, and the wait goes on unchanged. The day,
+  the resources and the generator do not change.
+- After a call the screen does not ask whether the game is over or the alert is due. No call can
+  bring either about.
+- Behind an open window the buttons cannot be pressed, like every other control.
+- What is chosen in the two assignment boxes stays (M9).
+
 ## Edge cases
 
 - **Finished task still chosen.** If it pays, it is still in the list and pressing
@@ -637,8 +832,31 @@ can be the reason that Materials are low at 3 days, or that a tribute is missed.
 - **New Game with a threat, a freeze or an injury.** All are gone at once: both lines are
   empty, the list has three tasks, and nobody is injured. Only the choices in the boxes
   are kept (M5).
+- **New Game with informants, favours, a delay or a hold.** All are gone at once: the three lines
+  are empty, the three buttons are hidden, and the later tasks are not in the list. Each arrives
+  again when something in the new game calls for it. (`daily-tick.md`, G8)
+- **A later task still chosen after New Game.** The box shows its name, which is not among the
+  choices, and Assign gives the ordinary refusal. When the task arrives in the new game it is the
+  chosen one again. (M9)
+- **Two arrivals on one day.** Both are in the list, in the order they came, and each has its log
+  line. (`daily-tick.md`, G5)
+- **A favour earned today.** The count goes up in the refresh after that tick. If there is a threat,
+  `Call In Garrison` is enabled from then on. (Stage D, "Favours, not standing")
+- **A soldiers' favour with no threat.** The button stays disabled until a threat forms, and is
+  enabled in the refresh after that tick. (Stage D, "The soldiers' favour")
+- **The garrison ends the threat with subordinates on its task.** They are free at once in both
+  tabs, and can be assigned before the next tick. (`favours.md`, "Edge cases")
+- **The garrison puts down a riot that froze work or injured someone.** The threat line is empty.
+  The freeze line and the injury stay until their day has passed. (`favours.md`, "Edge cases")
+- **A delay and a hold on one tribute.** Both show at once: the longer countdown, and
+  ` (hold waiting)`. (`favours.md`, F7 and F8)
+- **A favour called in behind a full bank.** The count goes to `1 of 2`, and the faction's task can
+  be assigned at once. (Roadmap D, "Finishing `Court the Garrison`")
+- **A delay on the last day.** The line goes from `[!] Imperial Tribute Due: 1 day (40 Materials)` to
+  `Imperial Tribute Due: 6 days (40 Materials)`. (Stage D, "The nobles' favour has two uses")
 - **Tribute paid.** The countdown goes from `1 day` to `10 days`, the amount shown goes
-  up by 10, and the mark goes away. (`_update_status`; Stage B, "Tribute climbs")
+  up by 10 unless a hold was waiting, and the mark goes away. (`_update_status`; Stage B,
+  "Tribute climbs"; Stage D, "The nobles' favour has two uses")
 - **Tribute missed.** The countdown goes from `1 day` to `0 days`, the mark stays,
   and the game is over (M13).
 - **Exactly enough Materials at 3 days.** With 30 held and 30 due there is no
@@ -702,49 +920,49 @@ Stage B changed them in three parts, which are also built and merged: B1, the pa
 several workers in the Tasks tab; B2, population, food and hunger in the status panel; B3,
 the famine ending on the main screen.
 
-### Stage C changes
+Stage C changed them in four parts, which are also built and merged: C1, the threat and freeze
+lines in the status panel; C2, injuries in the Subordinates tab; C3, the name a chosen response
+task keeps in the box; C4, the wording of a refusal on the main screen.
 
-"The simulation" means the code orders that change `scripts/sim/` for Stage C.
+### Stage D changes
+
+"The simulation" means the code orders that change `scripts/sim/` for Stage D. (`hub/roadmap.md`,
+Stage D, "Order of work")
 
 | Part | Rules | Files | Existing tests it breaks and must update | New tests | Must be merged first |
 |---|---|---|---|---|---|
-| C0. New values, **in the simulation orders themselves** | none | `tests/test_main_screen.gd` | Those listed below | none | Nothing |
-| C1. Status panel | M2 | `scenes/ui/status_panel.tscn`, `scripts/ui/status_panel.gd`, `tests/test_status_panel.gd` | `test_m2_order_of_the_lines`: seven lines | T45, T46 | `Threat`, `GameState.threat`, `GameState.frozen_days` |
-| C2. Subordinates tab | M7 | `scripts/ui/subordinates_tab.gd`, `tests/test_subordinates_tab.gd` | None | T47 | `Subordinate.injured_days` |
-| C3. Tasks tab | M8, M9 except the messages | `scripts/ui/tasks_tab.gd`, `tests/test_tasks_tab.gd` | None | T48 | `SimTask.is_response` and the ninth argument of `add_task` |
-| C4. Main screen | M1, M9 (the messages), M13, M16 | `scripts/main.gd`, `tests/test_main_screen.gd` | None. T24, T33, T40 and T41 ask for more | T49 to T54; H1, H2, W7 and W8, by hand | The whole simulation, C1, C2 and C3 |
+| D0. New values, **in the simulation orders themselves** | none | `tests/test_main_screen.gd` | The seven listed below | none | Nothing |
+| D1. Status panel | M2, and the panel's half of M17 | `scenes/ui/status_panel.tscn`, `scripts/ui/status_panel.gd`, `tests/test_status_panel.gd` | The three listed below | T55 to T57 | `informant_days`, `soldiers_favours`, `nobles_favours`, `has_task`, the three `can_call_in_` methods, `tribute.is_delayed`, `tribute.is_held`, `SimTask.Grant` and `Balance.FAVOUR_LIMIT` |
+| D2. Tasks tab | M8, M9 except the messages | `tests/test_tasks_tab.gd` | None | T58, T59 | The names above, and `call_in_garrison` |
+| D3. Main screen | M1, M9 (the messages), M11, M13, M14, M16, M17 | `scenes/main.tscn`, `scripts/main.gd`, `tests/test_main_screen.gd` | None. T24, T33, T40, T41, T49 and T53 ask for more | T60 to T66; H1 to H4 and W9, by hand | The whole simulation, and D1 |
 
-- **C1, C2 and C3 share no file** and can be built side by side.
-- **C4 comes last.** It shares `tests/test_main_screen.gd` with C0, and its tests read
-  what C1 to C3 add.
-- In C3 the only change in code is the name the tab keeps (M9). The entry of the response
-  task needs none.
-- In C4 the only change in code is the wording of a refusal.
-- In between, nothing on screen is wrong, only missing: the response task shows up and
-  can be assigned as soon as the simulation has it, and an injured subordinate gets the
-  ordinary refusal.
-- The clock, the clock controls, the Resources tab and the Events Log tab need no change,
-  and neither do their tests. No scene but the status panel changes.
+- **All three parts need the simulation first.** Without it their files do not even load, because
+  the names in the last column are missing.
+- **D1 and D2 share no file** and can be built side by side. D3 does not need D2.
+- **D3 comes last,** and soon after D1. In between, the three buttons are shown and enabled as they
+  should be, but pressing one does nothing.
+- D2 changes no code. The Tasks tab already shows the later tasks as M8 says and keeps the choices
+  as M9 says. The tests hold it to that.
+- D3 also corrects the comment above `_tick` in `scripts/main.gd`, which says that the alert comes
+  once per tribute.
+- D0 and D3 share `tests/test_main_screen.gd`, so they cannot be built side by side.
+- Before D1 is merged nothing on screen is wrong, only missing: the later tasks show up and can be
+  assigned as soon as the simulation has them, and a full bank gives the ordinary refusal.
+- The clock, the clock controls, the Resources tab, the Subordinates tab and the Events Log tab need
+  no change, and neither do their tests.
 
-**Existing test methods that break when the simulation changes.** Found by running the
-whole suite on a throwaway build with the Stage C rules. All are in
-`tests/test_main_screen.gd`. No method in the tests of the panels and tabs breaks.
+**Existing test methods that break.** Found by running the whole suite on a throwaway build, first
+with the Stage D simulation alone and then with these interface changes too.
 
-| Because of | Methods |
-|---|---|
-| the daily threat check moves the draws after it | `test_t28_walkthrough`, `test_t30_low_materials_alert`, `test_t31_alert_once_per_tribute`, `test_t32_game_over`, `test_t33_blocked_controls`, `test_t33_blocked_controls_refresh_nothing`, `test_t34_new_game_after_game_over`, `test_t35_alert_behind_the_question`, `test_t35_alert_behind_a_message`, `test_m15_oldest_first`, `test_t38_payout_and_the_same_pair_again`, `test_t43_alert_for_the_second_tribute`, and the three in the next row |
-| the shorter list of random events | `test_t40_game_over_by_famine`, `test_t41_blocked_controls_and_new_game_after_famine`, `test_t42_a_full_meal_clears_the_hunger_line` |
+| File | Methods | Because of | Updated in |
+|---|---|---|---|
+| `tests/test_main_screen.gd` | `test_t40_game_over_by_famine`, `test_t49_a_threat_forms`, `test_t50_moving_busy_subordinates_and_a_threat_averted`, `test_t51_a_small_gang_raid_strikes`, `test_t51_a_large_bandit_raid_strikes`, `test_t52_a_riot`, `test_t54_famine_with_a_threat_open` | the simulation: an arrival line in the log, or a later task in the list and the box | D0 |
+| `tests/test_status_panel.gd` | `test_m2_order_of_the_lines`, `test_t45_threat_line`, `test_t46_freeze_line` | the panel has ten children. Two of them are rows with no `text`, so the helper `_check_threat_and_freeze` stops on a script error. It must read the ten labels by name | D1 |
+| `tests/test_tasks_tab.gd` | none | | |
 
-- **The new values below hold when both changes are in.** Make both in one order if
-  possible. If they are split, the first order to be merged writes in the values that its
-  own build gives for the methods it breaks, and the second replaces them with these. With
-  only the threat check in, the values of T31, T40, T41, T42 and T43 still differ from
-  those below.
-- Seed 2 is kept for every one of them, because no threat forms where it would get in the
-  way. What changed is the values, the Materials that T30, T31, T35 and T43 start with,
-  and the days of T40 to T42.
-- Orders that both touch `tests/test_main_screen.gd` cannot be built side by side.
-- `tests/run_tests.gd` counts a method that stops on a script error as passed. Search the
+- In D0 only logs, lists of tasks and numbers of choices change. No draw, resource, day, message or
+  progress in any existing test does, so seed 2 and all the day seeds are kept.
+- `tests/run_tests.gd` can count a method that stops on a script error as passed. Search the
   output for `SCRIPT ERROR` as well as `FAIL`.
 
 ### How the parts connect
@@ -767,7 +985,8 @@ built apart and still fit.
 
 | Part | Method | Signals |
 |---|---|---|
-| Status, Resources, Subordinates, Events Log | `refresh(game: GameState) -> void` | none |
+| Resources, Subordinates, Events Log | `refresh(game: GameState) -> void` | none |
+| Status | `refresh(game: GameState) -> void`. It also reads `has_task` and the three `can_call_in_` methods, for the buttons. | `garrison_pressed`, `delay_pressed`, `hold_pressed`, with no arguments |
 | Tasks | `refresh(game: GameState) -> void`. It also reads `game.is_game_over()`, to disable Assign. | `assign_requested(subordinate_id: String, task_id: String)`, with `""` for an empty box |
 | Clock controls | `refresh(clock: TickClock, game_over: bool = false) -> void`. The caller says whether the game is over. | `play_pause_pressed`, `speed_pressed(speed: TickClock.Speed)`, `tick_pressed`, `new_game_pressed` |
 
@@ -780,6 +999,10 @@ two dialogs. It connects the signals and has these methods:
 | `_process(delta: float) -> void` | If `clock.advance(delta)` is `true`, do one tick as in M11. |
 | `show_waiting_message() -> void` | If neither dialog is visible and a message is waiting, put the oldest one in `%MessageDialog` and open it. Otherwise do nothing. Tests call it by this name. |
 
+The three signals of the status panel are connected in `scenes/main.tscn` to
+`_on_status_panel_garrison_pressed`, `_on_status_panel_delay_pressed` and
+`_on_status_panel_hold_pressed`.
+
 The main screen keeps the waiting messages in a list. Every message goes through
 that list: add it, then call `show_waiting_message()`. With no window open it
 therefore appears at once.
@@ -788,7 +1011,7 @@ therefore appears at once.
 
 | Scene | Nodes |
 |---|---|
-| Status | `%DayLabel`, `%TributeLabel`, `%PopulationLabel`, `%FoodLabel`, `%HungerLabel`, `%ThreatLabel`, `%FreezeLabel` (`Label`, one line each, from top to bottom) |
+| Status | `%DayLabel`, `%TributeLabel`, `%PopulationLabel`, `%FoodLabel`, `%HungerLabel`, `%ThreatLabel`, `%FreezeLabel`, `%InformantsLabel` (`Label`, one line each, from top to bottom), then the rows `SoldiersRow` with `%SoldiersLabel` and `%GarrisonButton`, and `NoblesRow` with `%NoblesLabel`, `%DelayButton` and `%HoldButton` (`HBoxContainer`, `Label`, `Button`) |
 | Clock controls | `%PlayPauseButton`, `%SlowButton`, `%NormalButton`, `%FastButton`, `%SpeedLabel`, `%TickButton`, `%NewGameButton` |
 | Resources | `%MaterialsLabel`, `%BiologicsLabel`, `%MineralsLabel` |
 | Subordinates | `%List`, with one child per subordinate |
@@ -862,6 +1085,23 @@ Tried in Godot 4.8 stable for the Stage C changes, in a running scene tree of 11
   `[!] Threat: large underhive gang raid, strikes in 4 days` needs 409. Neither pushes the
   clock controls aside.
 
+Tried in Godot 4.8 stable for the Stage D changes, in a running scene tree of 1152 by 648, which is
+the default size of the window:
+
+- **Keep the height of the two rows.** A hidden button gives up its height, so give `SoldiersRow` and
+  `NoblesRow` a `custom_minimum_size` of 33 high, the height of a button in `theme.tres`. Leave the
+  rows and their labels visible at all times, set a label's `text` to `""` before its task has
+  arrived, and set `visible` on the buttons only.
+- **Keep the buttons in place.** Give `%SoldiersLabel` and `%NoblesLabel` a `custom_minimum_size` 290
+  wide. The longest text, `Nobles' Favours: 2 of 2 (hold waiting)`, needs 284. Without this, pressing
+  `Hold Demand` widens the label and pushes `Delay Tribute` under the pointer, and a double click then
+  uses a second favour.
+- **It all fits.** The panel is 286 high, with or without the new lines and buttons. The tabs begin
+  at 356, are 276 high and end at 632, inside the window. The nobles row needs 549 of the 594 pixels
+  the panel has. The clock controls stay where they were.
+- **The tabs are 101 pixels shorter than in Stage C.** The log text is 181 high, and the list on the
+  Tasks tab 134, which is little more than one entry. Both scroll. (Open question 28)
+
 ## How to test
 
 ### Headless tests
@@ -871,7 +1111,7 @@ Each test instantiates its own scene, does not add it to the tree, and calls
 works even on a disabled button, so check `disabled` separately.
 
 The seeded values were produced in Godot 4.8 stable, by running the interface on a
-throwaway copy of the simulation with the Stage C rules. They hold for the numbers in
+throwaway copy of the simulation with the Stage D rules. They hold for the numbers in
 `Balance` today: if the owner tunes one, the tests that depend on it change with it.
 Texts are compared whole.
 
@@ -880,7 +1120,10 @@ subordinates are listed in `subordinates.md`, T4. The texts of a list entry are
 the `text` values of the labels under it, from top to bottom.
 
 "Day seed N" means: after the game is made, set `game.rng.seed = N`. The subordinates are
-then still those of seed 2, and only the days depend on N. The threat tests use this.
+then still those of seed 2, and only the days depend on N. The threat and favour tests use this.
+
+"Add `informants`" (or `garrison`, or `nobles`) means calling `game.add_task` with the values in
+`favours.md`, F1. This logs nothing.
 
 **Clock: `tests/test_tick_clock.gd`** (M3)
 
@@ -953,6 +1196,8 @@ refresh.
 | `threat` is `null` (the new game) | | | | `""` |
 | `GANG_RAID` | `false` | 3 | 0 | `[!] Threat: small underhive gang raid, strikes in 3 days` |
 | `GANG_RAID` | `true` | 4 | 0 | `[!] Threat: large underhive gang raid, strikes in 4 days` |
+| `GANG_RAID` | `false` | 6 | 0 | `[!] Threat: small underhive gang raid, strikes in 6 days` |
+| `GANG_RAID` | `true` | 7 | 0 | `[!] Threat: large underhive gang raid, strikes in 7 days` |
 | `BANDIT_RAID` | `false` | 2 | 0 | `[!] Threat: small outland bandit raid, strikes in 2 days` |
 | `BANDIT_RAID` | `true` | 1 | 0 | `[!] Threat: large outland bandit raid, strikes in 1 day` |
 | `RIOT` | `false` | 3 | 0 | `[!] Threat: small riot, strikes in 3 days` |
@@ -962,8 +1207,8 @@ refresh.
 | `RIOT` | `true` | 0 | 11 | `[!] Threat: large riot, has lasted 11 days` |
 | `threat` is `null` | | | | `""` |
 
-In every row the label is `visible`, the freeze text is `""`, and the other five lines are
-those of the new game. A refresh changes no field of the threat, and `rng.state` is the
+In every row the label is `visible`, the freeze text is `""`, and the other eight lines are
+those of the new game, the last three `""`. A refresh changes no field of the threat, and `rng.state` is the
 same.
 
 **T46, the freeze line.** With no threat, set `game.frozen_days` to 0, 1, 2 and 0 and refresh
@@ -971,7 +1216,59 @@ after each. The text of `%FreezeLabel` is `""`, then twice
 `[!] Work Frozen: paying tasks will not advance on the next day`, then `""`. The label is
 always `visible`, and the threat text is `""`. `frozen_days` is not changed by a refresh.
 
-The seven labels are the children of the panel, in the order of M2.
+The children of the panel are, in this order, `DayLabel`, `TributeLabel`, `PopulationLabel`,
+`FoodLabel`, `HungerLabel`, `ThreatLabel`, `FreezeLabel`, `InformantsLabel`, `SoldiersRow` and
+`NoblesRow`. The children of `SoldiersRow` are `SoldiersLabel` and `GarrisonButton`, and those of
+`NoblesRow` are `NoblesLabel`, `DelayButton` and `HoldButton`. The buttons read `Call In Garrison`,
+`Delay Tribute` and `Hold Demand`.
+
+**T55, the informants line.** The text of `%InformantsLabel`. Use one panel for all rows, in this
+order.
+
+| Step | Informants text |
+|---|---|
+| a seed 2 game | `""` |
+| add `informants` | `Informants: not active` |
+| `informant_days` 15 | `Informants: active for 15 days` |
+| `informant_days` 2 | `Informants: active for 2 days` |
+| `informant_days` 1 | `Informants: active for 1 day` |
+| `informant_days` 0 | `Informants: not active` |
+| a new `GameState` | `""` |
+
+In every row the label is `visible`, the soldiers and nobles texts are `""`, and all three buttons
+are hidden (`visible` is `false`). A refresh does not change `informant_days` or `rng.state`.
+
+**T56, the favour lines and the buttons.** Use one panel for all rows, in this order, and a new seed 2
+game for each. "Added" says which of `garrison` and `nobles` to add. "Threat" means setting
+`game.threat` to a small riot with `days_left` 3. "Other" gives fields to set to `true`. A button is
+hidden, or shown and disabled, or shown and enabled.
+
+| Added | Soldiers | Nobles | Threat | Other | Soldiers text | Garrison button | Nobles text | Delay button | Hold button |
+|---|---|---|---|---|---|---|---|---|---|
+| none | 1 | 1 | yes | | `""` | hidden | `""` | hidden | hidden |
+| `garrison` | 0 | 0 | no | | `Soldiers' Favours: 0 of 2` | disabled | `""` | hidden | hidden |
+| `garrison` | 1 | 0 | no | | `Soldiers' Favours: 1 of 2` | disabled | `""` | hidden | hidden |
+| `garrison` | 1 | 0 | yes | | `Soldiers' Favours: 1 of 2` | enabled | `""` | hidden | hidden |
+| `garrison` | 2 | 0 | yes | | `Soldiers' Favours: 2 of 2` | enabled | `""` | hidden | hidden |
+| `garrison` | 0 | 0 | yes | | `Soldiers' Favours: 0 of 2` | disabled | `""` | hidden | hidden |
+| `nobles` | 0 | 0 | no | | `""` | hidden | `Nobles' Favours: 0 of 2` | disabled | disabled |
+| `nobles` | 0 | 1 | no | | `""` | hidden | `Nobles' Favours: 1 of 2` | enabled | enabled |
+| `nobles` | 0 | 2 | no | | `""` | hidden | `Nobles' Favours: 2 of 2` | enabled | enabled |
+| `nobles` | 0 | 1 | no | `tribute.is_delayed` | `""` | hidden | `Nobles' Favours: 1 of 2` | disabled | enabled |
+| `nobles` | 0 | 1 | no | `tribute.is_held` | `""` | hidden | `Nobles' Favours: 1 of 2 (hold waiting)` | enabled | disabled |
+| `nobles` | 0 | 2 | no | `tribute.is_delayed`, `tribute.is_held` | `""` | hidden | `Nobles' Favours: 2 of 2 (hold waiting)` | disabled | disabled |
+| `nobles` | 0 | 0 | no | `tribute.is_held` | `""` | hidden | `Nobles' Favours: 0 of 2 (hold waiting)` | disabled | disabled |
+| both | 2 | 2 | yes | | `Soldiers' Favours: 2 of 2` | enabled | `Nobles' Favours: 2 of 2` | enabled | enabled |
+| both | 2 | 2 | yes | `tribute.failed` | `Soldiers' Favours: 2 of 2` | disabled | `Nobles' Favours: 2 of 2` | disabled | disabled |
+| both | 2 | 2 | yes | `population.starved` | `Soldiers' Favours: 2 of 2` | disabled | `Nobles' Favours: 2 of 2` | disabled | disabled |
+| none | 0 | 0 | no | | `""` | hidden | `""` | hidden | hidden |
+
+In every row both labels are `visible` and the informants text is `""`. A refresh changes none of the
+fields named here, and `rng.state` is the same. In the first row only a test can have the favours.
+
+**T57, the signals.** Refresh with the game of the row "both, 2, 2, yes" with nothing under "Other",
+and press each of the three buttons once. Each sends its own signal once and no other. The favours,
+the tribute, the threat and the log are the same afterwards: the panel makes no call.
 
 **Clock controls: `tests/test_clock_panel.gd`** (M4)
 
@@ -1108,7 +1405,7 @@ same. Assign `illyana` to `audit` in the game, tick five times and refresh. The
 task box has two choices, its `text` is still
 `Test Action: Administrative Audit`, and Assign still sends `illyana` and `audit`.
 Refresh with a new `GameState`: three choices, and the audit is the selected one.
-No threat forms in those five days.
+No threat forms in those five days and no tribute is due, so no task arrives.
 
 **T48, the response task, and what is left when it goes.** Seed 2 game, one tab. The tests
 add and remove the task themselves, with
@@ -1136,6 +1433,40 @@ Description: Test one
 
 If the box shows `Stop the Gang Raid` after the sixth step, the tab kept the name of the
 first threat.
+
+**T58, tasks that arrive.** Seed 2 game, one tab. Refresh, and choose Courtier Illyana and Hydroponics
+Harvest. Do the steps in order, and refresh after each. "New" is the last entry.
+
+| Step | `%List` | Task box: choices, `selected`, `text` |
+|---|---|---|
+| Add `informants` | four entries; new: `Informant Network (Intelligence)`, `0/10 (0.0%)`, its description | 4, 1, `Hydroponics Harvest` |
+| Add `garrison` | five; new: `Court the Garrison (Intelligence)`, `0/15 (0.0%)`, its description | 5, 1, `Hydroponics Harvest` |
+| Add `nobles` | six; new: `Court the Noble Houses (Intelligence)`, `0/20 (0.0%)`, its description | 6, 1, `Hydroponics Harvest` |
+| Set the progress of `nobles` to 12, and assign `korrath`, then `vex`, to it | six; the last is the one below | the same |
+| Choose the sixth task | the same | 6, 5, `Court the Noble Houses` |
+| Free both, and set `nobles` to progress 0 and `required_progress` 30, as finishing it does | six; the last has `0/30 (0.0%)` and no `Assigned to:` line | the same |
+
+After each of the first three steps Assign sends `illyana` and `harvest`. The first three entries are
+always those of T17. No new entry has a `Pays:` line. The entry of the fourth step is exactly:
+
+```
+Court the Noble Houses (Intelligence)
+12/20 (60.0%)
+Assigned to: Strategos Korrath, Administrator Vex
+Description: Win a favour from the noble houses
+```
+
+**T59, a garrison call that ends the threat.** Seed 2 game with day seed 63. Tick once, which brings
+`response` and `informants`. Add `garrison` and set `soldiers_favours` to 1. Refresh a new tab, choose
+Strategos Korrath and Stop the Gang Raid, assign `korrath` to `response` in the game and refresh: the
+list has six entries, the fourth with `Assigned to: Strategos Korrath`, and the task box is 6, 3,
+`Stop the Gang Raid`.
+
+Call `game.call_in_garrison()`, which returns `true`, and refresh, with no tick:
+
+- the list has five entries: those of T17, `Informant Network` and `Court the Garrison`;
+- the task box is 5, -1, `Stop the Gang Raid`, and the subordinate box still shows Strategos Korrath;
+- Assign still sends `korrath` and `response`.
 
 **Events Log: `tests/test_events_tab.gd`** (M10)
 
@@ -1171,19 +1502,46 @@ text of the day label. "Message" means the title and text of `%MessageDialog`,
 compared whole. The dialog keeps its last title and text after it is closed, so
 set both to `""` before a step that must not show a message. "The hunger line" is the
 text of `%HungerLabel`, and "1 of 3" stands for `[!] Hungry Days in a Row: 1 of 3`. "The
-threat line" and "the freeze line" are the texts of `%ThreatLabel` and `%FreezeLabel`.
+threat line" and "the freeze line" are the texts of `%ThreatLabel` and `%FreezeLabel`. "The
+favour part" is the texts of `%InformantsLabel`, `%SoldiersLabel` and `%NoblesLabel`, and for each
+of the three buttons whether it is hidden, disabled or enabled. "The favour part is empty" means
+three times `""` and three hidden buttons.
 
 With this seed, and while nobody works on a paying task, the city goes hungry on Day 14
 and starves on Day 16. Tests that go further set Biologics to 1000 after `start`.
 
 In T24 to T44 no threat forms before the game ends or a new one starts, except in the last
 two rows of T35: a small bandit raid forms there on Day 2, because the city is hungry. It
-does not change what those rows check. T49 to T54 are the ones about threats.
+does not change what those rows check. T49 to T54 are the ones about threats, and T60 to T66 the
+ones about favours.
+
+**What arrives in the tests that run whole ticks.** (Stage D, "Complexity deepens as the game goes
+on") Each was run again with the Stage D rules.
+
+| Test | Ticks | Arrives |
+|---|---|---|
+| T22 (Tasks tab), T25, T28, T38 | 5 | nothing |
+| T26, T30, T39, T44 | 2, 4, 1, 1 | nothing |
+| T31 | 16 | `nobles` on Day 8 |
+| T32, and T33 after it | 7 | nothing: the tribute is missed |
+| T34 | 2, in the new game | only the day and the controls are checked |
+| T35 | 4, or 3 in the last two rows | nothing, and `informants` on Day 2 in the last two rows |
+| T40, and T41 after it | 15 | `nobles` on Day 8 |
+| T42 | 15 | `nobles` on Day 8 |
+| T43 | 14 | `nobles` on Day 8 |
+| T49, T54 | 1, 2 | `informants` on Day 2 |
+| T50 | 4 | `informants` on Day 2, `garrison` on Day 5 |
+| T51 | 4 and 5 | `informants` on Day 2, `garrison` on the day of the strike |
+| T52 | 9 | `informants` on Day 2, `nobles` on Day 8, `garrison` on Day 10 |
+| T53 | 5 | `informants` on Day 2 |
+
+Where it says nothing arrives, no value changes. In T31, T42 and T43 a task arrives, but no value in
+those tests shows it.
 
 **T24, launch.** `%Tabs` has the titles `Resources`, `Subordinates`, `Tasks` and
 `Events Log`, and the first is open. Day is `Day 1`, and the texts of T11 (first
 row), T12 (first row), T14, T15, T17 and T36 (step 1) are shown. The threat and freeze
-lines are empty.
+lines are empty, and so is the favour part.
 
 **T25, the clock table.** In order, on one screen:
 
@@ -1375,11 +1733,14 @@ Day 8: WARNING: Failed to pay Imperial tribute! Consequences incoming...
 
 **T33, blocked controls.** Go on from T32. Choose Administrator Vex, who is free, and
 Foundry Quota, and clear the message. Then press Play/Pause, Slow, Normal, Fast, Single
-Tick and Assign, one at a time, with `_process(10.0)` after each. After each one, these
-are all as they were: the day, the resources, the log, all seven status lines, the texts
+Tick, Assign, `%GarrisonButton`, `%DelayButton` and `%HoldButton`, one at a time, with
+`_process(10.0)` after each. After each one, these
+are all as they were: the day, the resources, the log, all ten status lines, the three favour
+buttons, the texts
 of the Subordinates and Tasks tabs, the clock controls, `clock.speed`, `clock.running`,
-`game.rng.state`, `game.threat`, `game.frozen_days` and everyone's `injured_days`. No
-message is set.
+`game.rng.state`, `game.threat`, `game.frozen_days`, `game.informant_days`, both numbers of favours,
+`tribute.days_until_due`, `tribute.is_delayed`, `tribute.is_held` and everyone's `injured_days`. No
+message is set. (Here the three favour buttons are hidden. T66 does the same with them shown.)
 
 **T34, New Game after game over.** Go on from T33.
 
@@ -1406,11 +1767,16 @@ call 14: `Pause`, `Speed: Slow`. After call 15:
 
 - the tribute line is `[!] Imperial Tribute Due: 2 days (40 Materials)`, the population
   and food lines are those of T36, step 1, and the threat and freeze lines are empty;
+- the informants and soldiers lines are empty, the nobles line is `Nobles' Favours: 0 of 2`, the
+  garrison button is hidden and the other two are disabled;
+- the Tasks tab has four entries, the last `Court the Noble Houses (Intelligence)`, `0/20 (0.0%)` and
+  its description;
 - the clock controls and the disabled buttons are those listed in T32;
 - the log is exactly:
 
 ```
 Day 8: Imperial tribute of 30 Materials paid.
+Day 8: NEW TASK: Court the Noble Houses is now available.
 Day 14: The city went hungry. It needed 4 Biologics and had 2.
 Day 14: Heretic cell discovered in the manufacturing district.
 Day 15: The city went hungry. It needed 4 Biologics and had 2.
@@ -1426,7 +1792,8 @@ once.
 - Do the steps of T33. The result is the same: nothing changes and no message is set.
 - Press New Game and emit `canceled`: still `Day 16`, with the same buttons disabled.
 - Press New Game and emit `confirmed`: `Day 1`,
-  `Imperial Tribute Due: 7 days (30 Materials)`, empty hunger, threat and freeze lines,
+  `Imperial Tribute Due: 7 days (30 Materials)`, empty hunger, threat and freeze lines, an empty
+  favour part,
   resources 50, 30 and 20, an empty log, the tasks of T17, `Speed: Slow (paused)`, only
   Slow disabled,
   Assign enabled, and no message.
@@ -1483,7 +1850,8 @@ Rows that begin with "then" go on from the row above.
 
 **Threats on the main screen** (M1, M2, M7 to M10, M13, M16)
 
-These use a day seed. "Response" is the last entry of the Tasks tab. No tick sets a message
+These use a day seed. "Response" is the entry of the response task on the Tasks tab, found by its name, because
+`Informant Network` comes after it. No tick sets a message
 in T49 to T52, and the clock controls do not change at a tick.
 
 **T49, a threat forms: panel, list and log on the same tick.** For each row, start a new
@@ -1498,10 +1866,18 @@ screen, set the day seed, press Play and call `_process(2.0)` once: `Day 2`.
 | 18 | `[!] Threat: small riot, strikes in 3 days` | `Put Down the Riot (Security)`, `0/12 (0.0%)` | 51, 27, 21 |
 | 480 | `[!] Threat: large riot, strikes in 4 days` | `Put Down the Riot (Security)`, `0/24 (0.0%)` | 51, 27, 20 |
 
-- The Tasks tab has four entries: the three of T17, then the response task, whose third and
-  last line is its description. The task box has four choices, and nothing is chosen.
-- The log is exactly one line, for example, with day seed 63:
-  `Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.`
+- The Tasks tab has five entries: the three of T17, then the response task, whose third and
+  last line is its description, then `Informant Network (Intelligence)`, `0/10 (0.0%)` and its
+  description. The task box has five choices, and nothing is chosen.
+- The log is exactly two lines, for example, with day seed 63:
+
+  ```
+  Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.
+  Day 2: NEW TASK: Informant Network is now available.
+  ```
+
+- The informants line is `Informants: not active`. The other two are empty and no favour button is
+  shown.
 - The freeze line is empty, the clock still runs (`Pause`, `Speed: Slow`), and there is no
   message.
 
@@ -1531,12 +1907,14 @@ Administrator Vex, to Foundry Quota. Then:
 | Vex | `Administrator Vex (Working on: Stop the Bandit Raid)` | the same | the same |
 
 - After `Day 5` the resources are 59, 20 and 22, the Subordinates tab is that of T15, and the
-  Tasks tab has three entries. The task box has three choices, `selected` is -1 and its
+  Tasks tab has five entries, the last two `Informant Network` and `Court the Garrison`, both at
+  0.0%. The task box has five choices, `selected` is -1 and its
   `text` is `Stop the Bandit Raid`. The subordinate box shows `Administrator Vex`.
 - The log is exactly:
 
 ```
 Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.
+Day 2: NEW TASK: Informant Network is now available.
 Day 3: Strategos Korrath made 2 progress on Foundry Quota
 Day 3: Administrator Vex made 5 progress on Foundry Quota
 Day 4: Administrator Vex made 5 progress on Foundry Quota
@@ -1545,6 +1923,7 @@ Day 5: Strategos Korrath made 6 progress on Stop the Bandit Raid
 Day 5: Administrator Vex made 3 progress on Stop the Bandit Raid
 Day 5: Task 'Stop the Bandit Raid' completed!
 Day 5: The small outland bandit raid was averted.
+Day 5: NEW TASK: Court the Garrison is now available.
 ```
 
 - Press Assign, touching neither box: `Assignment Failed`:
@@ -1565,11 +1944,13 @@ message. Call `_process(2.0)` until the raid has struck.
 
 ```
 Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.
+Day 2: NEW TASK: Informant Network is now available.
 Day 3: Administrator Vex made 2 progress on Stop the Gang Raid
 Day 3: Asteroid mining yields extra minerals!
 Day 4: Administrator Vex made 3 progress on Stop the Gang Raid
 Day 5: Administrator Vex made 2 progress on Stop the Gang Raid
 Day 5: The small underhive gang raid struck and took 15 Biologics.
+Day 5: NEW TASK: Court the Garrison is now available.
 ```
 
 *Day seed 2, a large bandit raid:*
@@ -1583,15 +1964,18 @@ Day 5: The small underhive gang raid struck and took 15 Biologics.
 
 ```
 Day 2: THREAT: A large outland bandit raid is forming. It strikes in 4 days.
+Day 2: NEW TASK: Informant Network is now available.
 Day 3: Administrator Vex made 2 progress on Stop the Bandit Raid
 Day 4: Administrator Vex made 1 progress on Stop the Bandit Raid
 Day 5: Administrator Vex made 3 progress on Stop the Bandit Raid
 Day 6: Administrator Vex made 3 progress on Stop the Bandit Raid
 Day 6: The large outland bandit raid struck and took 30 Materials.
+Day 6: NEW TASK: Court the Garrison is now available.
 ```
 
-In both, after the strike: the clock still runs, there is no message, the Tasks tab is that
-of T17 and the Subordinates tab that of T15. The task box has three choices, with nothing
+In both, after the strike: the clock still runs, there is no message, the Subordinates tab is that
+of T15, and the Tasks tab has five entries: those of T17, `Informant Network` at `0/10 (0.0%)` and
+`Court the Garrison` at `0/15 (0.0%)`. The task box has five choices, with nothing
 selected, and still shows the name of the response task. Pressing Assign gives the ordinary
 refusal.
 
@@ -1633,10 +2017,15 @@ Press Single Tick twice more:
 | `Day 9` | `[!] Threat: small riot, has lasted 5 days` | shown | `9/15 (60.0%)`, `Assigned to: Courtier Illyana` | `9/12 (75.0%)`, `Assigned to: Strategos Korrath, Administrator Vex` | 48 | 956 | 29 |
 | `Day 10` | empty | empty | the same | not in the list | 50 | 954 | 31 |
 
+After `Day 10` the last three entries of the Tasks tab are `Informant Network`,
+`Court the Noble Houses` and `Court the Garrison`, in that order, all at 0.0%. The task box has six
+choices, nothing selected, and shows `Put Down the Riot`.
+
 The log is then exactly:
 
 ```
 Day 2: THREAT: A small riot is forming. It strikes in 3 days.
+Day 2: NEW TASK: Informant Network is now available.
 Day 5: Courtier Illyana made 3 progress on Foundry Quota
 Day 5: Administrator Vex made 2 progress on Foundry Quota
 Day 5: The small riot has broken out.
@@ -1648,6 +2037,7 @@ Day 8: Administrator Vex made 6 progress on Foundry Quota
 Day 8: Task 'Foundry Quota' completed! +12 Materials.
 Day 8: The riot destroyed 12 Biologics.
 Day 8: Imperial tribute of 30 Materials paid.
+Day 8: NEW TASK: Court the Noble Houses is now available.
 Day 9: Courtier Illyana made 9 progress on Foundry Quota
 Day 9: Strategos Korrath made 8 progress on Put Down the Riot
 Day 9: Administrator Vex made 1 progress on Put Down the Riot
@@ -1655,6 +2045,7 @@ Day 9: The riot froze work. Paying tasks will not advance tomorrow.
 Day 10: Strategos Korrath made 7 progress on Put Down the Riot
 Day 10: Task 'Put Down the Riot' completed!
 Day 10: The small riot was put down after 5 days.
+Day 10: NEW TASK: Court the Garrison is now available.
 ```
 
 **T53, game over with a riot, a freeze and an injury, then New Game.** Do T52 up to `Day 5`,
@@ -1668,6 +2059,8 @@ Assign Strategos Korrath to Put Down the Riot, clear the message and press Singl
   at `13/15 (86.7%)` with `Assigned to: Administrator Vex`, and Illyana's first line is
   `Courtier Illyana (Injured: 2 days)`;
 - resources 3, 987 and 24, and the buttons of T32;
+- the informants line is `Informants: not active`, the other two are empty, and no favour button is
+  shown;
 - the last three lines of the log are:
 
 ```
@@ -1679,8 +2072,8 @@ Day 6: WARNING: Failed to pay Imperial tribute! Consequences incoming...
 Then do the steps of T33: nothing changes. For this test, leave the boxes as they are, with
 Strategos Korrath and Put Down the Riot chosen. Press New Game and emit `confirmed`:
 
-- `Day 1`, empty hunger, threat and freeze lines, resources 50, 30 and 20, an empty log and no
-  message;
+- `Day 1`, empty hunger, threat and freeze lines, an empty favour part, resources 50, 30 and 20, an
+  empty log and no message;
 - the Tasks tab is that of T17, the first lines of the Subordinates tab are the three names
   alone, and `threat` is `null`;
 - the task box has three choices, `selected` is -1, and its `text` is `Put Down the Riot`.
@@ -1697,21 +2090,257 @@ Biologics to 0, and press Single Tick: `Day 3`, 3 of 3, and the famine message o
 
 ```
 Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.
+Day 2: NEW TASK: Informant Network is now available.
 Day 3: Strategos Korrath made 11 progress on Stop the Gang Raid
 Day 3: The city went hungry. It needed 4 Biologics and had 1.
 Day 3: FAMINE: The city has starved.
 ```
 
+**Informants and favours on the main screen** (M1, M2, M8 to M11, M13, M14, M16, M17)
+
+The three button columns are for `%GarrisonButton`, `%DelayButton` and `%HoldButton`.
+
+**T60, from the first arrival to the first favours.** Day seed 440. After `start`, set Materials to
+100 and Biologics to 1000, and choose Foundry Quota in the task box. Press Single Tick nine times.
+After Days 2, 5 and 8 assign all three to the task that has just arrived, in the order Administrator
+Vex, Strategos Korrath, Courtier Illyana: `Informant Network`, `Court the Garrison` and
+`Court the Noble Houses`. Clear the message after each.
+
+| Day | Threat line | Informants line | Soldiers line | Nobles line | Buttons | Resources |
+|---|---|---|---|---|---|---|
+| 1 | empty | empty | empty | empty | hidden, hidden, hidden | 100, 1000, 20 |
+| 2 | bandit raid, `3 days` | `Informants: not active` | empty | empty | hidden, hidden, hidden | 103, 997, 22 |
+| 3 | bandit raid, `2 days` | `Informants: active for 15 days` | empty | empty | hidden, hidden, hidden | 104, 994, 22 |
+| 4 | bandit raid, `1 day` | `Informants: active for 14 days` | empty | empty | hidden, hidden, hidden | 105, 991, 22 |
+| 5 | empty | `Informants: active for 13 days` | `Soldiers' Favours: 0 of 2` | empty | disabled, hidden, hidden | 91, 989, 24 |
+| 6 | empty | `Informants: active for 12 days` | `Soldiers' Favours: 0 of 2` | empty | disabled, hidden, hidden | 93, 987, 26 |
+| 7 | empty | `Informants: active for 11 days` | `Soldiers' Favours: 1 of 2` | empty | disabled, hidden, hidden | 94, 985, 26 |
+| 8 | empty | `Informants: active for 10 days` | `Soldiers' Favours: 1 of 2` | `Nobles' Favours: 0 of 2` | disabled, disabled, disabled | 66, 983, 26 |
+| 9 | empty | `Informants: active for 9 days` | `Soldiers' Favours: 1 of 2` | `Nobles' Favours: 0 of 2` | disabled, disabled, disabled | 68, 980, 27 |
+| 10 | riot, `6 days` | `Informants: active for 8 days` | `Soldiers' Favours: 1 of 2` | `Nobles' Favours: 1 of 2` | enabled, enabled, enabled | 69, 977, 31 |
+
+"Bandit raid" stands for `[!] Threat: small outland bandit raid, strikes in ...` and "riot" for
+`[!] Threat: small riot, strikes in ...`; the test compares whole lines. The row for Day 1 is what
+the setup leaves, with the three resources read from the game, because setting them does not refresh.
+
+- No tick sets a message, and the clock controls are those of T12, first row, throughout. Do Day 2
+  again on a new screen with Play and `_process(2.0)`: the clock still runs, and there is no message.
+- **The boxes.** After Day 2, before the first assignment, the task box has five choices and still
+  shows `Foundry Quota`, with `selected` 0. After Day 5, before the next, it shows
+  `Informant Network`, with `selected` 3; before the raid struck that was 4. After Day 8 it has six
+  choices and shows `Court the Garrison`. After Day 10 it has seven and shows
+  `Court the Noble Houses`.
+- **The entries after those of T17:**
+
+| Day | Entries, in order |
+|---|---|
+| 2, 3 and 4 | `Stop the Bandit Raid` 0/12, `Informant Network` 0/10 |
+| 5 | `Informant Network` 0/10, `Court the Garrison` 0/15 |
+| 6 | `Informant Network` 0/10, `Court the Garrison` `12/15 (80.0%)` with `Assigned to: Administrator Vex, Strategos Korrath, Courtier Illyana` |
+| 7 | as on Day 5 |
+| 8 | the same two, `Court the Noble Houses` 0/20 |
+| 9 | the same, with `Court the Noble Houses` at `12/20 (60.0%)` and all three on it, in the same order |
+| 10 | `Informant Network` 0/10, `Court the Garrison` 0/15, `Court the Noble Houses` `0/30 (0.0%)`, `Put Down the Riot` 0/12 |
+
+- After Days 3, 7 and 10 the Subordinates tab is that of T15: everyone is free.
+- The log is exactly:
+
+```
+Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.
+Day 2: NEW TASK: Informant Network is now available.
+Day 3: Administrator Vex made 2 progress on Informant Network
+Day 3: Strategos Korrath made 4 progress on Informant Network
+Day 3: Courtier Illyana made 5 progress on Informant Network
+Day 3: Task 'Informant Network' completed! Informants are active for 15 days.
+Day 5: The small outland bandit raid struck and took 15 Materials.
+Day 5: NEW TASK: Court the Garrison is now available.
+Day 6: Administrator Vex made 3 progress on Court the Garrison
+Day 6: Strategos Korrath made 6 progress on Court the Garrison
+Day 6: Courtier Illyana made 3 progress on Court the Garrison
+Day 7: Administrator Vex made 3 progress on Court the Garrison
+Day 7: Task 'Court the Garrison' completed! +1 soldiers' favour.
+Day 8: Imperial tribute of 30 Materials paid.
+Day 8: NEW TASK: Court the Noble Houses is now available.
+Day 9: Administrator Vex made 4 progress on Court the Noble Houses
+Day 9: Strategos Korrath made 4 progress on Court the Noble Houses
+Day 9: Courtier Illyana made 4 progress on Court the Noble Houses
+Day 9: Merchant convoy arrives with trade opportunities.
+Day 10: Administrator Vex made 5 progress on Court the Noble Houses
+Day 10: Strategos Korrath made 1 progress on Court the Noble Houses
+Day 10: Courtier Illyana made 3 progress on Court the Noble Houses
+Day 10: Task 'Court the Noble Houses' completed! +1 nobles' favour.
+Day 10: THREAT: A small riot is forming. It strikes in 6 days.
+Day 10: Asteroid mining yields extra minerals!
+```
+
+"The Day 10 game" in the tests below is this one, with the message cleared. Its log is "the log of
+T60".
+
+**T61, a garrison call that ends the threat, with its task chosen in the box.** The Day 10 game.
+Choose Strategos Korrath and Put Down the Riot and press Assign:
+`Assignment`: `Strategos Korrath assigned to Put Down the Riot`. The task box is 7 choices, `selected`
+6. Clear the message, note `rng.state`, and press `%GarrisonButton`. With no tick:
+
+- still `Day 10`; the threat line is empty, and `game.threat` is `null`;
+- `Soldiers' Favours: 0 of 2`, the garrison button is disabled, the other two are enabled, and the
+  informants and nobles lines are those of Day 10;
+- the Tasks tab has six entries, without `Put Down the Riot`. The task box has six choices,
+  `selected` is -1 and `text` is `Put Down the Riot`;
+- the first lines of the Subordinates tab are the three names alone: Korrath is free;
+- the resources are 69, 977 and 31, and `rng.state` has not moved;
+- no message, and the clock controls are the same;
+- the log is that of T60 and then:
+
+```
+Day 10: A soldiers' favour was called in. The garrison made 12 progress on Put Down the Riot.
+Day 10: Task 'Put Down the Riot' completed!
+Day 10: The small riot was averted.
+```
+
+Press Assign, touching neither box: the ordinary refusal. Clear it and press `%GarrisonButton` again:
+nothing changes, no line is added and no message is set. Press Single Tick: `Day 11`, resources 70,
+974 and 32, an empty threat line, `Informants: active for 7 days`, and no new line in the log.
+
+**T62, two calls on one large threat.** Day seed 2. Add `garrison`, set `soldiers_favours` to 2 and
+press Single Tick: `Day 2`, `[!] Threat: large outland bandit raid, strikes in 4 days`,
+`Informants: not active`, `Soldiers' Favours: 2 of 2`, the garrison button enabled, the other two
+hidden. Assign Strategos Korrath to Stop the Bandit Raid and clear the message. Press
+`%GarrisonButton` twice.
+
+| After | Soldiers line | Garrison button | Threat line | Stop the Bandit Raid | Task box |
+|---|---|---|---|---|---|
+| the first press | `Soldiers' Favours: 1 of 2` | enabled | the same | `12/24 (50.0%)`, `Assigned to: Strategos Korrath` | 6, 4, `Stop the Bandit Raid` |
+| the second press | `Soldiers' Favours: 0 of 2` | disabled | empty | not in the list | 5, -1, `Stop the Bandit Raid` |
+
+Both leave `Day 2`, the resources 52, 28 and 20, and no message. After the first Korrath's first line
+is `Strategos Korrath (Working on: Stop the Bandit Raid)`, after the second `Strategos Korrath`. The log
+is exactly:
+
+```
+Day 2: THREAT: A large outland bandit raid is forming. It strikes in 4 days.
+Day 2: NEW TASK: Informant Network is now available.
+Day 2: A soldiers' favour was called in. The garrison made 12 progress on Stop the Bandit Raid.
+Day 2: A soldiers' favour was called in. The garrison made 12 progress on Stop the Bandit Raid.
+Day 2: Task 'Stop the Bandit Raid' completed!
+Day 2: The large outland bandit raid was averted.
+```
+
+**T63, a hold and a delay, while the clock runs.** The Day 10 game. Set `nobles_favours` to 2, press
+Play and call `_process(1.5)`. Then, in order:
+
+| Step | Day | Tribute line | Nobles line | Delay button | Hold button |
+|---|---|---|---|---|---|
+| Press `%HoldButton` | `Day 10` | `Imperial Tribute Due: 8 days (40 Materials)` | `Nobles' Favours: 1 of 2 (hold waiting)` | enabled | disabled |
+| Press `%HoldButton` again | the same | the same | the same | the same | the same |
+| Press `%DelayButton` | `Day 10` | `Imperial Tribute Due: 13 days (40 Materials)` | `Nobles' Favours: 0 of 2 (hold waiting)` | disabled | disabled |
+| Press `%DelayButton` again | the same | the same | the same | the same | the same |
+| `_process(0.25)` | the same | the same | the same | the same | the same |
+| `_process(0.25)` (the wait was not restarted) | `Day 11` | `Imperial Tribute Due: 12 days (40 Materials)` | `Nobles' Favours: 0 of 2 (hold waiting)` | disabled | disabled |
+| Press Pause. Set `nobles_favours` and `days_until_due` to 1. Single Tick | `Day 12` | `Imperial Tribute Due: 10 days (40 Materials)` | `Nobles' Favours: 1 of 2` | enabled | enabled |
+| Set `days_until_due` to 1 and Materials to 100. Single Tick | `Day 13` | `Imperial Tribute Due: 10 days (50 Materials)` | `Nobles' Favours: 1 of 2` | enabled | enabled |
+
+- After each of the first four steps the clock controls are `Pause`, `Speed: Slow`, with Slow
+  disabled, the resources are 69, 977 and 31, the soldiers line and the garrison button are those of
+  Day 10, `rng.state` has not moved, and there is no message.
+- The task box shows `Court the Noble Houses` throughout, and its entry still says `0/30 (0.0%)`.
+- After Day 12 the Materials are 32, and after Day 13 they are 62.
+- The log is that of T60 and then:
+
+```
+Day 10: A nobles' favour was called in. The next tribute paid will not make the amount grow.
+Day 10: A nobles' favour was called in. The tribute is due 5 days later.
+Day 12: Imperial tribute of 40 Materials paid.
+Day 13: Imperial tribute of 40 Materials paid.
+```
+
+**T64, a full bank.** The Day 10 game, with `soldiers_favours` set to 2. In order, choosing both and
+pressing Assign each time:
+
+| Chosen | Message |
+|---|---|
+| Administrator Vex and Court the Garrison | `Assignment Failed`: `Court the Garrison cannot be assigned while the bank of soldiers' favours is full` |
+| Administrator Vex and Court the Noble Houses | `Assignment`: `Administrator Vex assigned to Court the Noble Houses` |
+| Administrator Vex, now busy, and Court the Garrison | the message of the first row |
+| Strategos Korrath, with `injured_days` set to 2, and Court the Garrison | `Assignment Failed`: `Strategos Korrath is injured and cannot be assigned for 2 days` |
+
+The refusals change nothing on screen but the message. Then press `%GarrisonButton`:
+`Soldiers' Favours: 1 of 2`, and the riot is averted as in T61. Courtier Illyana and Court the
+Garrison: `Assignment`: `Courtier Illyana assigned to Court the Garrison`.
+
+Again with the Day 10 game, and `nobles_favours` set to 2. Administrator Vex and Court the Noble Houses:
+`Assignment Failed`: `Court the Noble Houses cannot be assigned while the bank of nobles' favours is
+full` (one line). Administrator Vex and Court the Garrison: the ordinary success message. Press
+`%DelayButton`: `Nobles' Favours: 1 of 2`, with the delay button disabled and the hold button
+enabled. Courtier Illyana and Court the Noble Houses:
+`Assignment`: `Courtier Illyana assigned to Court the Noble Houses`.
+
+**T65, the alert after a delay.** For each row, start a new screen with 20 Materials and 1000 Biologics,
+as in T31. Press Single Tick until the day given, clearing the alert of Day 5 and any other message.
+Set `nobles_favours` to 1 and press `%DelayButton`. If a number of Materials is given, set it then.
+Go on with Single Tick, clearing each message, to Day 23.
+
+| Delay on | Alert on Day 15, before the delay | Tribute line after the press | Materials set | Message on Day 20 | Day 23 |
+|---|---|---|---|---|---|
+| Day 14, 4 days left | not reached | `Imperial Tribute Due: 9 days (40 Materials)` | | the alert, `you have 33.` | the missed tribute |
+| Day 15, 3 days left | yes, `you have 19.` | `Imperial Tribute Due: 8 days (40 Materials)` | | the alert, `you have 33.` | the missed tribute |
+| Day 17, 1 day left | yes, `you have 19.` | `Imperial Tribute Due: 6 days (40 Materials)` | | the alert, `you have 33.` | the missed tribute |
+| Day 15, 3 days left | yes, `you have 19.` | `Imperial Tribute Due: 8 days (40 Materials)` | 100 | none: `Materials: 114` | paid |
+| Day 17, 1 day left | yes, `you have 19.` | `Imperial Tribute Due: 6 days (40 Materials)` | 100 | none: `Materials: 108` | paid |
+
+- "The alert" is `Low Materials`:
+  `The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 33.`
+- The press itself sets no message, also on Day 15, and leaves the Materials as they are: 18, 19 and
+  25 on Days 14, 15 and 17.
+- On Day 20 the tribute line is `[!] Imperial Tribute Due: 3 days (40 Materials)`. No other tick after
+  the press sets a message, except the last in the first three rows. In the first row that includes
+  Day 15.
+- "The missed tribute" is the message of T32, with
+  `[!] Imperial Tribute Due: 0 days (40 Materials)` and `Materials: 38`. "Paid" is no message and
+  `Imperial Tribute Due: 10 days (50 Materials)`, with `Materials: 79` in the fourth row and `73` in the
+  fifth.
+- Do the second row once more with the clock: press Play after the delay and call `_process(2.0)` five
+  times. After the fifth it is `Day 20`, the alert is set, and the clock is paused: `Play`,
+  `Speed: Slow (paused)`.
+
+**T66, game over with favours banked, then New Game.** The Day 10 game, with both numbers of favours
+set to 2. Make the changes and press Single Tick: `Day 11`.
+
+| Changes | Tribute line | Hunger line | Threat line | Resources | Message |
+|---|---|---|---|---|---|
+| Materials 0, `days_until_due` 1 | `[!] Imperial Tribute Due: 0 days (40 Materials)` | empty | `[!] Threat: small riot, strikes in 5 days` | 1, 974, 32 | the missed tribute of T32 |
+| Biologics 0, `population.hungry_days` 2 | `Imperial Tribute Due: 7 days (40 Materials)` | 3 of 3 | `[!] Threat: small riot, strikes in 6 days` | 70, 0, 32 | the famine of T40 |
+
+In both:
+
+- `Informants: active for 7 days`, `Soldiers' Favours: 2 of 2` and `Nobles' Favours: 2 of 2`. All
+  three favour buttons are shown and disabled, and the other buttons are those of T32;
+- after the log of T60 there is one more line in the first,
+  `Day 11: WARNING: Failed to pay Imperial tribute! Consequences incoming...`, and two in the second:
+
+  ```
+  Day 11: The city went hungry. It needed 4 Biologics and had 1.
+  Day 11: FAMINE: The city has starved.
+  ```
+
+- then do the steps of T33, leaving the boxes as they are: nothing changes and no message is set;
+- press New Game and emit `confirmed`: `Day 1`, `Imperial Tribute Due: 7 days (30 Materials)`, empty
+  hunger, threat and freeze lines, an empty favour part, resources 50, 30 and 20, an empty log, the
+  Tasks tab of T17 and no message. The task box has three choices, `selected` is -1 and `text` is
+  `Court the Noble Houses`. Pressing Assign gives the ordinary refusal.
+
 **By reading the code** (M1). No file in `scripts/ui/`, nor `scripts/main.gd`,
 sets a field of a simulation object or calls one of its methods that changes
-state, other than the three calls in M1. None of them compares the days left or
+state, other than the six calls in M1. None of them compares the days left or
 the Materials held to decide on the alert or the end of the game, or compares the
-hungry days with the limit: the main screen asks the three questions in M1, the Tasks
-tab asks `is_game_over()`, and the clock controls use only their argument. `injured_days` is
+hungry days with the limit: the main screen asks the first three questions in M1, the Tasks
+tab asks `is_game_over()`, the status panel asks `has_task` and the three `can_call_in_` methods, and
+the clock controls use only their argument. `soldiers_favours` and `nobles_favours` are read only in
+the status panel, for the text of a line, and in `scripts/main.gd` after an assignment has returned
+`false`, for the text of the message. The text and state of a favour button come from nothing else. `injured_days` is
 read only in the Subordinates tab, for the text of an entry, and in `scripts/main.gd` after
 the call in M1 has returned `false`, for the text of the message. Nothing opens a window or
-stops the clock because of a threat. The food
-needed and the limit are not written out as numbers. Nothing in `scripts/sim/` names a file or class
+stops the clock because of a threat, an arrival or a favour. The food
+needed and the two limits are not written out as numbers. Nothing in `scripts/sim/` names a file or class
 from the interface.
 
 ### Checks that need a running scene tree
@@ -1751,8 +2380,10 @@ exactly the same.
 
 | Check | Steps | Expected |
 |---|---|---|
-| H1 | Set Biologics to 0. Open Events Log, add 200 entries as above, and set `bar.value` to 500. Press Single Tick twice, set Biologics to 50 and press it again. | The hunger line is empty, 1 of 3, 2 of 3, empty. A small bandit raid also shows from the first tick on. `%Tabs.global_position`, `%Tabs.size` and `bar.value` are the same all four times. |
-| H2 | Set day seed 1816443 and Biologics to 1000. Open Events Log, add 200 entries, and set `bar.value` to 500. Press Single Tick six times. | The threat line is empty, then for a small riot `strikes in 3 days`, `2 days`, `1 day`, `has lasted 1 day`, `2 days`, `3 days`. The freeze line is shown after the fourth tick only. The position and size of `%Tabs` and of `%ClockPanel`, and `bar.value`, are the same all seven times. No window opens. |
+| H1 | Set Biologics to 0. Open Events Log, add 200 entries as above, and set `bar.value` to 500. Press Single Tick twice, set Biologics to 50 and press it again. | The hunger line is empty, 1 of 3, 2 of 3, empty. A small bandit raid and `Informants: not active` also show from the first tick on. `%Tabs.global_position`, `%Tabs.size` and `bar.value` are the same all four times. |
+| H2 | Set day seed 1816443 and Biologics to 1000. Open Events Log, add 200 entries, and set `bar.value` to 500. Press Single Tick nine times. | The threat line is empty, then for a small riot `strikes in 3 days`, `2 days`, `1 day`, `has lasted 1 day`, and so on to `6 days`. The freeze line is shown after the fourth, seventh and eighth ticks only. The informants line is there from the first tick on, and the nobles line with its two buttons from the seventh. The position and size of `%Tabs` and of `%ClockPanel`, and `bar.value`, are the same all ten times. No window opens. |
+| H3 | Note the position and size of `%Tabs` and `%ClockPanel` in a new game. Add `informants`, `garrison` and `nobles`. Set `informant_days` to 15, both numbers of favours to 2, `tribute.is_held` to `true`, `hungry_days` to 2, `frozen_days` to 1, and `game.threat` to a large gang raid with `days_left` 7. Add a response task of 24 with progress 0. Refresh everything by pressing Assign for a pair that is accepted. | All ten lines and three buttons show. `%Tabs` and `%ClockPanel` have not moved or changed size, and `%Tabs` ends at or above 632, inside the window. No button overlaps a label, another button or `%ClockPanel`. |
+| H4 | Go on from H3 with the assignment message closed and `tribute.is_held` set back to `false`, refreshed. Push real mouse clicks to `root`: two on the middle of `%HoldButton`, two on `%DelayButton`, two on `%GarrisonButton`. | After the first two, `nobles_favours` is 1, `is_held` is `true` and `is_delayed` is `false`. After the next two it is 0 and `is_delayed` is `true`. After the last two `soldiers_favours` is 0 and the threat is gone. No button moved, nor did `%Tabs`, and no window opened. |
 
 **Windows (M15).** Add `scenes/main.tscn` to `root`, call `start` with seed 2, set
 Materials to 0 and press Single Tick three times. The next tick brings the alert,
@@ -1770,6 +2401,7 @@ on screen by then, and changes nothing here. No step may print an error.
 | W6 | With a message open, push a mouse click on the New Game button to `root`. Close the message and click again. | Nothing; then the question opens |
 | W7 | Press Play and New Game, let the tick to `Day 4` come, answer No. Do it again, closing with X, and again with Yes. | Only the question, and the clock stops; then the famine message, once. After Yes: `Day 1` and no message. |
 | W8 | Press Play, press Assign with nothing chosen, let the tick to `Day 4` come, press OK. | The assignment message stays until OK; then the famine message |
+| W9 | On a new screen add `nobles` and set `nobles_favours` to 1. Set Materials to 0 and press Single Tick four times. With the alert open, push a mouse click on `%DelayButton` to `root`. Press OK and click again. Press Single Tick five times. | The first click does nothing. The second gives `Imperial Tribute Due: 8 days (30 Materials)` and opens no window. The next four ticks open none. The fifth, on `Day 10`, opens the alert again: `It needs 30 Materials, and you have 20.` |
 
 ### What a person must look at
 
@@ -1793,10 +2425,15 @@ Run the game in a window.
   text stays still while the clock runs, and the first entry can be reached. Back
   at the end, the view follows again.
 - **P8.** Lists do not flicker or show old and new entries together on Fast.
-- **P9.** All seven status lines can be read, and none is cut off. Nothing below them moves
-  when the hunger, threat or freeze line appears or goes away.
+- **P9.** All ten status lines can be read, and none is cut off. Nothing below them moves
+  when a line or a favour button appears or goes away.
 - **P10.** An injured subordinate can be told from a busy one at a glance on the
   Subordinates tab.
+- **P11.** The three favour buttons stand clearly with their own line, a disabled one can be told from
+  an enabled one, and their words say what they do.
+- **P12.** With everything showing, the status does not look crowded, and the list on the Tasks tab and
+  the log are still comfortable to use in the 276 pixels left for the tabs. Try it at the default
+  size and with the window made larger.
 
 ### Walkthrough for a person
 
@@ -1836,7 +2473,9 @@ Game.
    has `Day 6: Task 'Test Action: Administrative Audit' completed!`.
 10. **Tribute.** Press Single Tick until `Day 7`: the line has its `[!]` mark and says
     `1 day`. Press it again: the tribute is paid and the line says
-    `10 days (40 Materials)`.
+    `10 days (40 Materials)`. A line about the nobles and two disabled buttons appear in the
+    status, and `Court the Noble Houses` is last in the list. No message appears, and the tabs do
+    not move. Leave it alone until step 32.
 11. **Read the log.** Assign whoever is free, press Play, and open Events Log. When the
     text fills the tab, scroll up: it stays still while the day goes on. Scroll to the
     end: it follows again.
@@ -1880,15 +2519,17 @@ Game.
     have one by Day 10 and four in five by Day 20. If the game ends first, press New Game
     and do this step again.
 21. **See it.** The line names the size, the kind and 3 days for a small one or 4 for a large
-    one. No message appears. The last line of the log, or the one before a tribute or an
-    event, starts with `THREAT:` and says the same. On Tasks, a Security task is last in the
-    list, at 0 of 12 or 0 of 24.
+    one. No message appears. Near the end of the log a line starts with `THREAT:` and says the
+    same, and the next says that `Informant Network` is now available. On Tasks there is a
+    Security task, at 0 of 12 or 0 of 24, with `Informant Network` below it. The status says
+    `Informants: not active`.
 22. **Answer it.** Choose a subordinate who is working, and the new task, and press Assign.
     The message is the usual one. That subordinate is now on the new task in both tabs, and
     the task they left has kept its progress. Do the same with the other two.
 23. **Averted.** Press Single Tick. Each day the line counts down, to `1 day` at the end, and
     the task gains progress. When it is finished, the line is empty, the task is gone, all
-    three are free, and the log says that the threat was averted. The task box still shows
+    three are free, and the log says that the threat was averted and that `Court the Garrison` is
+    now available. The status shows `Soldiers' Favours: 0 of 2` with a disabled button. The task box still shows
     the name of the task, and pressing Assign says
     `Could not assign subordinate to task`. (If a new threat formed that very day, the line,
     the list and the box show that one instead.)
@@ -1912,9 +2553,44 @@ Game.
     `Put Down the Riot` and press Single Tick until the line is empty. The log says after how
     many days.
 28. **New Game** during a threat, then Yes. The threat and freeze lines are empty, there are
-    three tasks, and nobody is injured.
+    three tasks, and nobody is injured. The lines about informants and favours and their buttons
+    are gone.
 
-Each of these figures is from 1,000 seeded games:
+**Favours: earning them and calling them in**
+
+29. **The city runs on two.** From step 28, put the best Logistics dice on `Hydroponics Harvest` and
+    the second best on `Foundry Quota`, and assign them again after each payout. The third is for the
+    new tasks. Put all three on every threat, and send each back when it is over. If the game
+    ends before a step is done, press New Game and go on from here.
+30. **Informants.** When `Informant Network` is in the list and no threat is left, put the third on
+    it. When it is finished, the log says `Informants are active for 15 days.`, the status says the
+    same, and the task is back at 0.0%. With Single Tick the number goes down by one each day.
+31. **A soldiers' favour.** Put the third on `Court the Garrison`, again after it is finished, until
+    the status says `Soldiers' Favours: 2 of 2`. If no threat is there, the button beside it is
+    disabled. Now assign the third to the same task once more: the message says that the bank of
+    soldiers' favours is full.
+32. **A nobles' favour.** After a tribute has been paid, put the third on `Court the Noble Houses`.
+    It needs 20. When it is finished, the status says `Nobles' Favours: 1 of 2`, both buttons beside
+    it are enabled, and the task says `0/30`.
+33. **Hold.** Press `Hold Demand`. No message appears, the day does not change, the line says
+    `0 of 2 (hold waiting)`, and the log has a line about it. When the tribute is next paid, the amount
+    in the status is the same as before and `(hold waiting)` is gone.
+34. **Delay.** Earn another favour, and press `Delay Tribute`. The days in the tribute line go up by 5
+    at once. If you do it when the `Low Materials` message has just been closed and Materials are still
+    short 5 days later, the message comes again.
+35. **The garrison.** Assign the third to `Informant Network` whenever it is not active, and wait for a
+    threat. If informants were active when it formed, it says 6 days, or 7 for a large one. The
+    button beside the soldiers is now enabled. Assign someone to the threat's task, stay on the Tasks
+    tab and press `Call In Garrison`. A small threat is gone at once, without a tick: the line is
+    empty, the task is out of the list, and whoever was on it is free. For a large one the task gains
+    12; press again if there is another favour.
+36. **While the clock runs.** With a favour banked, press Play on Slow and use it just after a tick. The
+    next day comes when it would have anyway.
+37. **New Game,** then Yes. No line about informants or favours is left, and no button.
+
+Each of these figures is from 1,000 seeded games. All but the row for steps 29 to 31 were measured for
+Stage C. They still hold, because nobody works on the later tasks in them, and then Stage D changes no
+draw (`daily-tick.md`, "Random draws, in order").
 
 | Played as in | Result |
 |---|---|
@@ -1922,6 +2598,7 @@ Each of these figures is from 1,000 seeded games:
 | steps 17 to 19, assigning the harvester again on the day of a payout or a recovery | 993 brought the alert and ended in a missed tribute, 984 of them on Day 28 and 9 on Day 18; the other 7 starved |
 | step 20 | 535 had a threat by Day 10, 794 by Day 20 and 909 by Day 30; in 9 the game ended before any |
 | steps 20 to 23, with all three on the first threat from the day it formed | 990 had one; 987 were averted before the strike, and the 3 others were large |
+| steps 29 to 31, for at most 80 days: the third keeps informants active, then banks two soldiers' favours, then two nobles' favours, and harvests when there is nothing else | 983 had informants, half of those by Day 16; 969 a soldiers' favour, half by Day 21; 935 two of them, half by Day 26; 933 a nobles' favour, half by Day 19; 883 had a soldiers' favour and a threat at the same time |
 | step 20, ignoring every threat | someone was injured in 764, half of those by Day 25; in the other 236 the game ended first |
 
 ## Open questions
@@ -1982,3 +2659,29 @@ Each has a default, so none of them blocks the builder.
     sends the chosen subordinate there.
 24. **Should the freeze line say which day is lost?** Default: no. It says `on the next day`,
     which is right only while `Balance.FREEZE_DAYS` is 1.
+
+New in Stage D. The owner has settled one that would have stood here: the low Materials alert **is**
+given again after a delay (M14).
+
+25. **Should there be a question before a favour is used, or a message after?** And should a task that
+    arrives, or a favour that is earned, open a message or stop the clock? Default: none of these. The
+    status, the lists and the log show it. A press by mistake cannot be taken back.
+26. **Are the words right?** Default: the lines `Informants: active for 15 days`,
+    `Informants: not active`, `Soldiers' Favours: 1 of 2` and `Nobles' Favours: 1 of 2 (hold waiting)`;
+    the buttons `Call In Garrison`, `Delay Tribute` and `Hold Demand`; and the message
+    `Court the Garrison cannot be assigned while the bank of soldiers' favours is full`.
+27. **Should the screen say that a tribute was already delayed?** Default: no. The `Delay Tribute`
+    button is disabled, and the log has the line.
+28. **Is it right to keep the space of the new lines from Day 1?** It leaves 276 pixels for the tabs at
+    the default window size, against 377 before, and the Tasks tab then shows little more than one task
+    at a time. Default: yes, so that nothing moves when a line appears. The other ways are a larger
+    default window, or letting the tabs move down once for each line.
+29. **Should an entry say what a task gives,** as `Pays:` does? Default: no. The description says it.
+30. **Should a task whose bank is full be marked in the list?** Default: no. The status shows
+    `2 of 2`, and the refusal says why.
+31. **What does the message say if the bank is full and the subordinate is busy as well?** Default: that
+    the bank is full. The simulation gives no reason, and freeing the subordinate would not help.
+32. **Should a disabled favour button say why it is disabled?** Default: no.
+33. **Should the informants line change on the last covered day?** `active for 1 day` is shown once that
+    day has been played, so the next threat has the ordinary warning. Default: no, it counts today, as
+    `favours.md` does.
