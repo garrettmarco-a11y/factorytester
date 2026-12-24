@@ -425,6 +425,10 @@ parameters, generation keeps its draws, and nobody is injured in any existing te
 Tests that break because riots start to injure people belong to the specs that own the
 threat step and the refusal.
 
+Stage D breaks none in `tests/test_subordinate.gd` either. Every method there was run against a
+throwaway copy of the simulation with the Stage D rules, and passes. T16 to T18 keep their logs:
+no threat forms and no tribute is paid in them, so no new task arrives (`favours.md`, F2).
+
 ## Open questions
 
 1. **How is a need fulfilled?** Nothing in the prototype ever sets
