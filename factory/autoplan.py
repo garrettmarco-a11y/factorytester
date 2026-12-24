@@ -59,7 +59,10 @@ class Autoplan:
         orders = self.c.list()
         blocked = [o for o in orders if o["state"] == "blocked"]
         if blocked:
-            return "order %d is blocked: %s" % (blocked[0]["id"], blocked[0]["title"])
+            reason = " ".join(blocked[0]["note"].split())[:200] or "no reason recorded"
+            return ("order %d is blocked: %s\n  Why: %s\n  To release it: python factory/coordinator.py unblock --order %d"
+                    "\n  To drop it: python factory/coordinator.py cancel --order %d" % (
+                        blocked[0]["id"], blocked[0]["title"], reason, blocked[0]["id"], blocked[0]["id"]))
         if self.spent() >= self.budget:
             return "the budget of $%.2f is used up ($%.2f spent)" % (self.budget, self.spent())
         if self.now() - self.started >= self.hours * 3600:
@@ -83,7 +86,7 @@ class Autoplan:
     def summary(self, reason):
         new = [o for o in self.c.list() if o["id"] >= self.first_new_id]
         done = sum(1 for o in new if o["state"] == "done")
-        lines = ["", "Autoplan stopped: %s." % reason,
+        lines = ["", "Autoplan stopped: %s" % (reason if "\n" in reason else reason + "."),
                  "Since it started: %d orders, %d done, $%.2f spent, %d planning rounds." % (
                      len(new), done, self.spent(), len(self.submitted))]
         unfinished = [o for o in new if o["state"] not in ("done", "cancelled")]

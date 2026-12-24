@@ -34,7 +34,7 @@ Finished on 2026-12-23: every step is merged and the owner has launched and run
 the build. The full playtest guide has not been filled in yet; faults it finds
 become orders in Stage Q.
 
-## Stage Q: first changes after the playtest (current)
+## Stage Q: first changes after the playtest (finished)
 
 **Goal:** the six changes listed under "Changes from the prototype" in
 `hub/decisions.md`, and nothing else.
@@ -63,13 +63,40 @@ Acceptance:
 Out of scope for Stage Q: need fulfilment, log tags or filters, balance changes,
 and any other difference from the prototype.
 
-## Stage B: meaningful administration
+Finished on 2026-12-23: all six changes are merged and the owner has played them.
+Game over and the low Materials alert could not occur with the prototype's
+numbers; Stage B changes the numbers so that they can.
 
-**Goal:** one resource-linked task that makes an administrative decision matter.
+## Stage B: the city eats, tasks pay, tribute climbs (current)
 
-Proposed first feature: a simple food inventory or food-production action. Keep
-it narrow: define the resource, task cost and output, completion effect, display,
-and tests. No supply-chain simulation in this stage.
+**Goal:** where the player puts three subordinates decides how long the
+administration lasts. The rules are under "Stage B" in `hub/decisions.md`.
+
+Order of work:
+
+1. **Specs first.** Revise `tasks.md`, `resources.md`, `imperial-tribute.md`,
+   `daily-tick.md` and `main-screen.md`, and say what becomes of the parity
+   scenarios now that the rules leave the prototype behind.
+2. **Simulation.** Repeatable paying tasks, population and food, the famine
+   ending, the climbing tribute, and the balance numbers gathered in one place.
+3. **Interface.** Population and food on screen, the new task list, payouts in
+   the log, and a game-over message that says whether tribute or famine ended it.
+
+Acceptance:
+
+- A new game lists `Foundry Quota`, `Hydroponics Harvest` and `Test Action: Administrative Audit`, and no other task.
+- Finishing `Foundry Quota` adds 12 Materials; finishing `Hydroponics Harvest` adds 12 Biologics. Each writes a log line naming the payout, frees the subordinate, and goes back to 0% in the task list, ready to be assigned again.
+- The status panel shows the population, 4,000. Each day the population eats 4 Biologics.
+- On a day when Biologics are short of what the population eats, what is left is eaten, the log says the city went hungry, and the day counts as a hungry day. A day with full rations sets the count back to 0.
+- Three hungry days in a row end the game. The game-over message says the city starved, and differs from the failed-tribute message.
+- The first tribute is 30 Materials, handled on Day 8. After each paid tribute the next falls due 10 days later and is 10 Materials larger.
+- Every balance number in this stage (payouts, progress needed, population, food per head, tribute amount, interval and growth, hungry-day limit) is a named constant in one script.
+- Over 200 games with fixed seeds, a test shows: with nobody assigned, the game ends in famine with a median day between 13 and 18; with the simple policy below, no game ends before Day 40 and the median is past Day 80. The policy: best Logistics dice on `Foundry Quota`, second best on `Hydroponics Harvest`, the third on Harvest when fewer than 6 days of food are left and on Quota otherwise.
+- Every test still passes. Tests and recorded tables that depend on rules this stage changes are updated in the order that changes the rule.
+
+Out of scope for Stage B: Security and Intelligence tasks, Minerals having a
+use, a changing population, experience for subordinates, unlocks, improvements,
+trading, need fulfilment, a win condition, and any change to the clock's speeds.
 
 Entry: Stage Q finished.
 

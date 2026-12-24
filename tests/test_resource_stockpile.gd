@@ -1,5 +1,5 @@
 extends RefCounted
-## Tests T1 to T10 of hub/specs/resources.md.
+## Tests T1 to T12 of hub/specs/resources.md.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const MATERIALS := ResourceStockpile.ResourceType.MATERIALS
@@ -39,6 +39,17 @@ func _check_subtract(label: String, cases: Array) -> String:
 		var s := _stockpile(case[4]) if case.size() > 4 else ResourceStockpile.new()
 		var returned := s.subtract(case[0], case[1])
 		var error := _expect("%s %s" % [label, str(case)], [returned, _amounts(s)], [case[2], case[3]])
+		if error != "":
+			return error
+	return ""
+
+
+## Each case is [start, type, amount, returned, amounts after].
+func _check_take_up_to(label: String, cases: Array) -> String:
+	for case in cases:
+		var s := _stockpile(case[0])
+		var returned := s.take_up_to(case[1], case[2])
+		var error := _expect("%s %s" % [label, str(case)], [returned, _amounts(s)], [case[3], case[4]])
 		if error != "":
 			return error
 	return ""
@@ -150,14 +161,15 @@ func test_t7_ten_days() -> String:
 	return _expect("T7", _amounts(s), [72, 47, 27])
 
 
-func test_t9_add_and_subtract_make_no_draws() -> String:
-	# Neither method takes a generator, so this mostly holds by reading the code.
+func test_t9_only_generation_makes_draws() -> String:
+	# No method called here takes a generator, so this mostly holds by reading the code.
 	var s := ResourceStockpile.new()
 	var rng := _rng(1)
 	var state := rng.state
 	s.add(MATERIALS, 7)
 	s.subtract(MATERIALS, 20)
 	s.subtract(MINERALS, 100)
+	s.take_up_to(BIOLOGICS, 100)
 	return _expect("T9 state", rng.state, state)
 
 
@@ -187,6 +199,31 @@ func test_t10_subtract_edge_cases() -> String:
 	])
 
 
+func test_t11_take_up_to() -> String:
+	return _check_take_up_to("T11", [
+		[[50, 30, 20], MATERIALS, 20, 20, [30, 30, 20]],
+		[[50, 30, 20], MATERIALS, 50, 50, [0, 30, 20]],
+		[[50, 30, 20], MATERIALS, 51, 50, [0, 30, 20]],
+		[[50, 30, 20], MATERIALS, 0, 0, [50, 30, 20]],
+		[[50, 30, 20], BIOLOGICS, 29, 29, [50, 1, 20]],
+		[[50, 30, 20], BIOLOGICS, 30, 30, [50, 0, 20]],
+		[[50, 30, 20], BIOLOGICS, 31, 30, [50, 0, 20]],
+		[[50, 30, 20], MINERALS, 19, 19, [50, 30, 1]],
+		[[50, 30, 20], MINERALS, 20, 20, [50, 30, 0]],
+		[[50, 30, 20], MINERALS, 21, 20, [50, 30, 0]],
+	])
+
+
+func test_t12_take_up_to_edge_cases() -> String:
+	return _check_take_up_to("T12", [
+		[[0, 30, 20], MATERIALS, 5, 0, [0, 30, 20]],
+		[[0, 30, 20], MATERIALS, 0, 0, [0, 30, 20]],
+		[[-10, 30, 20], MATERIALS, 5, 0, [-10, 30, 20]],
+		[[50, 30, 20], MATERIALS, -5, 0, [50, 30, 20]],
+		[[50, 30, 20], UNKNOWN, 5, 0, [50, 30, 20]],
+	])
+
+
 func test_t8_one_day() -> String:
 	var rng := RandomNumberGenerator.new()
 	var state := GameState.new(rng)
@@ -195,4 +232,4 @@ func test_t8_one_day() -> String:
 	rng.seed = 1
 	state.advance_tick()
 	return _expect("T8 [amounts, log]", [_amounts(state.resources), Array(state.events_log)],
-			[[51, 31, 21], []])
+			[[51, 27, 21], []])

@@ -300,6 +300,8 @@ def main(argv=None):
             stage = PIPELINES[o["type"]][o["stage"]]
             print("%4d  %-9s %-12s %-10s fails=%d  $%.2f  %s" % (
                 o["id"], o["state"], o["type"], stage, o["failures"], o["cost_usd"], o["title"]))
+            if o["state"] == "blocked":
+                print("      why: %s" % (" ".join(o["note"].split())[:200] or "no reason recorded"))
     return 0
 
 

@@ -53,6 +53,22 @@ func subtract(type: int, amount: int) -> bool:
 	return false
 
 
+## Takes the amount, or all there is if the stock is lower, and returns how much
+## it took. Takes nothing for an amount or a stock below 0, or an unknown type.
+func take_up_to(type: int, amount: int) -> int:
+	var stock := 0
+	match type:
+		ResourceType.MATERIALS:
+			stock = materials
+		ResourceType.BIOLOGICS:
+			stock = biologics
+		ResourceType.MINERALS:
+			stock = minerals
+	var taken := clampi(amount, 0, maxi(stock, 0))
+	add(type, -taken)
+	return taken
+
+
 ## Always makes three draws, in this order, so seeded games stay reproducible.
 func generate_daily(rng: RandomNumberGenerator) -> void:
 	add(ResourceType.MATERIALS, rng.randi_range(1, 3))
