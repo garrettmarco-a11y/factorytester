@@ -1,5 +1,6 @@
 extends RefCounted
-## The five prototype tests and T1 to T21 and T23 to T38 of hub/specs/tasks.md.
+## The five prototype tests and T1 to T21, T23 to T38, T40, T43 to T47 and T49
+## to T51 of hub/specs/tasks.md. The others need threats or injuries.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const LOGISTICS := Subordinate.GovernanceArea.LOGISTICS
@@ -198,6 +199,7 @@ func test_t1_defaults() -> String:
 	if state.tasks.size() != 1:
 		return "T1: expected one task, got %d" % state.tasks.size()
 	var task := state.tasks[0]
+	state.add_task("r", "R", SECURITY, 12, "Text", -1, -1, 0, true)
 	return _expect_all([
 		["T1 [id, name, area]", [task.id, task.name, task.area], ["t", "T", 1]],
 		["T1 progress", task.progress, 0],
@@ -207,6 +209,8 @@ func test_t1_defaults() -> String:
 		["T1 duration_ticks", task.duration_ticks, -1],
 		["T1 payout_type", task.payout_type, -1],
 		["T1 payout_amount", task.payout_amount, 0],
+		["T1 is_response", task.is_response, false],
+		["T1 is_response with all nine arguments", state.tasks[1].is_response, true],
 		["T1 events_log", state.events_log.size(), 0],
 	])
 
@@ -231,15 +235,15 @@ func test_t3_starting_tasks() -> String:
 	for task in state.tasks:
 		actual.append([task.id, task.name, task.area, task.required_progress, task.duration_ticks,
 				task.payout_type, task.payout_amount, task.description, task.progress,
-				task.assigned_subordinates.duplicate()])
+				task.assigned_subordinates.duplicate(), task.is_response])
 	return _expect_all([
 		["T3 tasks", actual, [
 			["quota", "Foundry Quota", 0, Balance.QUOTA_PROGRESS, -1, MATERIALS, Balance.QUOTA_PAYOUT,
-					"Run the foundries to add Materials to the stockpile", 0, []],
+					"Run the foundries to add Materials to the stockpile", 0, [], false],
 			["harvest", "Hydroponics Harvest", 0, Balance.HARVEST_PROGRESS, -1, BIOLOGICS, Balance.HARVEST_PAYOUT,
-					"Bring in the hydroponics crop to add Biologics to the stockpile", 0, []],
+					"Bring in the hydroponics crop to add Biologics to the stockpile", 0, [], false],
 			["audit", "Test Action: Administrative Audit", 2, 5, 5, -1, 0,
-					"Development test: completes after exactly five simulation ticks.", 0, []],
+					"Development test: completes after exactly five simulation ticks.", 0, [], false],
 		]],
 		["T3 completed_tasks", state.completed_tasks.size(), 0],
 		["T3 events_log", state.events_log.size(), 0],
@@ -285,6 +289,8 @@ func test_t5_refusals() -> String:
 		["nobody", "b"],
 		["", "b"],
 		["second", "nothing"],
+		["second", "response"],
+		["agent", "response"],
 		["second", "done"],
 		["second", "z"],
 		["agent", "b"],
@@ -938,4 +944,344 @@ func test_t38_a_paying_task_with_zero_required() -> String:
 		["T38 completed_tasks", _ids(state.completed_tasks), []],
 		["T38 task lines", _task_lines(state), []],
 		["T38 Materials", state.resources.materials, 51],
+	])
+
+
+# The response task, moving and the freeze.
+
+## The starting list, the second and third subordinates, and the task of a gang
+## raid in place 3. It is day 2, so the next tick is day 3.
+## To be replaced by the spec's "Response setup", which lets a real threat form,
+## once threats form.
+func _response_state(required_progress: int = 12) -> GameState:
+	var state := _starting_list_state()
+	_add_second(state)
+	_add_third(state)
+	state.day = 2
+	state.add_task("response", "Stop the Gang Raid", SECURITY, required_progress,
+			"Hunt down the underhive gang before it raids the Biologics stores", -1, -1, 0, true)
+	state.resources.materials = 100
+	state.resources.biologics = 100
+	state.resources.minerals = 20
+	state.tribute.days_until_due = 100
+	state.events_log.clear()
+	state.rng.seed = 1
+	return state
+
+
+## The spec's "Next". It moves the generator, so take it last.
+func _next(state: GameState) -> int:
+	return state.rng.randi_range(1, 1000)
+
+
+## The progress and the workers of each task, by place.
+func _work(state: GameState) -> Array:
+	var work := []
+	for task in state.tasks:
+		work.append([task.progress, Array(task.assigned_subordinates.duplicate())])
+	return work
+
+
+func _current_tasks(state: GameState) -> Array:
+	return state.subordinates.map(func(each: Subordinate) -> String: return each.current_task)
+
+
+func test_t40_one_two_and_three_workers() -> String:
+	# Required, workers, whole log, progress, Next, whether the agent has only Security dice.
+	for row: Array in [
+		[12, ["agent"], ["Day 3: Test Administrator made 4 progress on Stop the Gang Raid"], 4, 926, false],
+		[12, ["agent"], ["Day 3: Test Administrator made 4 progress on Stop the Gang Raid"], 4, 926, true],
+		[12, ["second", "agent"], [
+			"Day 3: Second Administrator made 8 progress on Stop the Gang Raid",
+			"Day 3: Test Administrator made 1 progress on Stop the Gang Raid",
+		], 9, 130, false],
+		[24, ["third", "agent", "second"], [
+			"Day 3: Third Administrator made 1 progress on Stop the Gang Raid",
+			"Day 3: Test Administrator made 1 progress on Stop the Gang Raid",
+			"Day 3: Second Administrator made 10 progress on Stop the Gang Raid",
+		], 12, 52, false],
+	]:
+		var state := _response_state(row[0])
+		if row[5]:
+			state.subordinates[0].logistics = _pool([])
+			state.subordinates[0].intelligence = _pool([])
+		var label := "T40 %s of %d, only Security %s" % [row[1], row[0], row[5]]
+		var error := _assign_all(state, row[1], "response")
+		if error != "":
+			return "%s: %s" % [label, error]
+		state.advance_tick()
+		error = _expect_all([
+			[label + " log", Array(state.events_log), row[2]],
+			[label + " tasks", _ids(state.tasks), ["quota", "harvest", "audit", "response"]],
+			[label + " work", _work(state), [[0, []], [0, []], [0, []], [row[3], row[1]]]],
+			[label + " Next", _next(state), row[4]],
+		])
+		if error != "":
+			return error
+		for subordinate in state.subordinates:
+			error = _expect("%s current_task of %s" % [label, subordinate.id], subordinate.current_task,
+					"response" if subordinate.id in row[1] else "")
+			if error != "":
+				return error
+	return ""
+
+
+## To be replaced by the spec's T41 once threats form.
+func test_a_finished_response_task() -> String:
+	# The same roll on a task that is not finished by it: only income and the meal
+	# change the resources, and nobody else rolls.
+	var unfinished := _response_state()
+	unfinished.tasks[3].progress = 7
+	var error := _assign_all(unfinished, ["agent"], "response")
+	if error != "":
+		return "Finished response: " + error
+	unfinished.advance_tick()
+
+	for workers: Array in [["agent"], ["agent", "second"]]:
+		var state := _response_state()
+		var response := state.tasks[3]
+		response.progress = 8
+		var label := "Finished response %s" % [workers]
+		error = _assign_all(state, workers, "response")
+		if error != "":
+			return "%s: %s" % [label, error]
+		state.advance_tick()
+		error = _expect_all([
+			[label + " task lines", _task_lines(state), [
+				"Day 3: Test Administrator made 4 progress on Stop the Gang Raid",
+				"Day 3: Task 'Stop the Gang Raid' completed!",
+			]],
+			[label + " tasks", _ids(state.tasks), ["quota", "harvest", "audit"]],
+			[label + " completed_tasks", _ids(state.completed_tasks), []],
+			[label + " resources", _amounts(state), [101, 98, 21]],
+			[label + " resources when unfinished", _amounts(unfinished), [101, 98, 21]],
+			[label + " rng.state", state.rng.state, unfinished.rng.state],
+		])
+		if error == "":
+			error = _expect_freed(label, state, response)
+		if error == "":
+			error = _expect_all([
+				[label + " agent to response", state.assign_subordinate_to_task("agent", "response"), false],
+				[label + " agent to quota", state.assign_subordinate_to_task("agent", "quota"), true],
+			])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t43_moved_from_a_shared_paying_task() -> String:
+	var state := _response_state()
+	state.tasks[0].progress = 7
+	var error := _assign_all(state, ["agent", "second"], "quota")
+	if error != "":
+		return "T43: " + error
+	var rng_state := state.rng.state
+	error = _expect_all([
+		["T43 agent to response", state.assign_subordinate_to_task("agent", "response"), true],
+		["T43 work", _work(state), [[7, ["second"]], [0, []], [0, []], [0, ["agent"]]]],
+		["T43 current tasks", _current_tasks(state), ["response", "quota", ""]],
+		["T43 log", Array(state.events_log), []],
+		["T43 rng.state", state.rng.state, rng_state],
+	])
+	if error != "":
+		return error
+	state.advance_tick()
+	return _expect_all([
+		["T43 log after the tick", Array(state.events_log), [
+			"Day 3: Second Administrator made 8 progress on Foundry Quota",
+			"Day 3: Task 'Foundry Quota' completed! +12 Materials.",
+			"Day 3: Test Administrator made 1 progress on Stop the Gang Raid",
+		]],
+		["T43 Materials", state.resources.materials, 114],
+		["T43 work after the tick", _work(state), [[0, []], [0, []], [0, []], [1, ["agent"]]]],
+		["T43 current tasks after the tick", _current_tasks(state), ["response", "", ""]],
+		["T43 Next", _next(state), 130],
+	])
+
+
+func test_t44_moved_from_a_paying_task_held_alone() -> String:
+	var state := _response_state()
+	state.tasks[0].progress = 7
+	var error := _expect_all([
+		["T44 agent to quota", state.assign_subordinate_to_task("agent", "quota"), true],
+		["T44 agent to response", state.assign_subordinate_to_task("agent", "response"), true],
+		["T44 work", _work(state), [[7, []], [0, []], [0, []], [0, ["agent"]]]],
+	])
+	if error != "":
+		return error
+	state.advance_tick()
+	return _expect_all([
+		["T44 log", Array(state.events_log), ["Day 3: Test Administrator made 4 progress on Stop the Gang Raid"]],
+		["T44 work after the tick", _work(state), [[7, []], [0, []], [0, []], [4, ["agent"]]]],
+		["T44 Next", _next(state), 926],
+	])
+
+
+func test_t45_moved_from_the_audit() -> String:
+	var state := _response_state()
+	state.tasks[2].progress = 3
+	var error := _expect_all([
+		["T45 agent to audit", state.assign_subordinate_to_task("agent", "audit"), true],
+		["T45 agent to response", state.assign_subordinate_to_task("agent", "response"), true],
+		["T45 work", _work(state), [[0, []], [0, []], [3, []], [0, ["agent"]]]],
+		["T45 second to audit", state.assign_subordinate_to_task("second", "audit"), true],
+	])
+	if error != "":
+		return error
+	state.advance_tick()
+	return _expect_all([
+		["T45 log", Array(state.events_log), [
+			"Day 3: Second Administrator made 1 progress on Test Action: Administrative Audit",
+			"Day 3: Test Administrator made 4 progress on Stop the Gang Raid",
+		]],
+		["T45 work after the tick", _work(state), [[0, []], [0, []], [4, ["second"]], [4, ["agent"]]]],
+		["T45 Next", _next(state), 926],
+	])
+
+
+func test_t46_no_way_back() -> String:
+	var state := _response_state()
+	var error := _assign_all(state, ["agent"], "response")
+	if error != "":
+		return "T46: " + error
+	var before := _snapshot(state)
+	for task_id: String in ["quota", "harvest", "audit"]:
+		error = _expect_all([
+			["T46 agent to " + task_id, state.assign_subordinate_to_task("agent", task_id), false],
+			["T46 state after " + task_id, _snapshot(state), before],
+		])
+		if error != "":
+			return error
+	return _expect("T46 response", state.tasks[3].assigned_subordinates, ["agent"])
+
+
+func test_t47_repeating_an_assignment_to_the_response_task() -> String:
+	var state := _response_state()
+	var error := _assign_all(state, ["second"], "quota")
+	if error == "":
+		error = _assign_all(state, ["agent", "second", "agent"], "response")
+	if error != "":
+		return "T47: " + error
+	var before := _snapshot(state)
+	return _expect_all([
+		["T47 work", _work(state), [[0, []], [0, []], [0, []], [0, ["agent", "second"]]]],
+		["T47 current tasks", _current_tasks(state), ["response", "response", ""]],
+		["T47 agent once more", state.assign_subordinate_to_task("agent", "response"), true],
+		["T47 state after agent once more", _snapshot(state), before],
+		["T47 second once more", state.assign_subordinate_to_task("second", "response"), true],
+		["T47 state after second once more", _snapshot(state), before],
+	])
+
+
+func test_t49_a_frozen_day_and_the_day_after() -> String:
+	var states: Array[GameState] = [_response_state(), _response_state()]
+	var error := _assign_all(states[0], ["agent"], "quota")
+	for i in 2:
+		var state := states[i]
+		state.frozen_days = 1
+		state.tasks[0].progress = 7
+		state.tasks[1].progress = 3
+		if error == "":
+			error = _assign_all(state, ["second"], "audit")
+		if error == "":
+			error = _assign_all(state, ["third"], "response")
+		if error != "":
+			return "T49: " + error
+		state.advance_tick()
+		var label := "T49 state %d" % i
+		error = _expect_all([
+			[label + " log", Array(state.events_log), [
+				"Day 3: Second Administrator made 1 progress on Test Action: Administrative Audit",
+				"Day 3: Third Administrator made 1 progress on Stop the Gang Raid",
+			]],
+			[label + " work", _work(state),
+					[[7, ["agent"] if i == 0 else []], [3, []], [1, ["second"]], [1, ["third"]]]],
+			[label + " frozen_days", state.frozen_days, 0],
+			[label + " resources", _amounts(state), [101, 98, 21]],
+		])
+		if error != "":
+			return error
+	error = _expect_all([
+		["T49 current_task of agent", states[0].subordinates[0].current_task, "quota"],
+		["T49 rng.state", states[0].rng.state, states[1].rng.state],
+	])
+	if error != "":
+		return error
+	states[0].advance_tick()
+	return _expect_all([
+		["T49 log of the day after", Array(states[0].events_log.slice(2)), [
+			"Day 4: Test Administrator made 2 progress on Foundry Quota",
+			"Day 4: Second Administrator made 1 progress on Test Action: Administrative Audit",
+			"Day 4: Third Administrator made 3 progress on Stop the Gang Raid",
+		]],
+		["T49 work of the day after", _work(states[0]),
+				[[9, ["agent"]], [3, []], [2, ["second"]], [4, ["third"]]]],
+		["T49 Next", _next(states[0]), 912],
+	])
+
+
+func test_t50_two_frozen_days() -> String:
+	var state := _response_state()
+	state.frozen_days = 2
+	state.tasks[0].progress = 7
+	var error := _assign_all(state, ["agent"], "quota")
+	if error != "":
+		return "T50: " + error
+	# Day, frozen_days, progress.
+	for row: Array in [[3, 1, 7], [4, 0, 7], [5, 0, 9]]:
+		state.advance_tick()
+		error = _expect("T50 [day, frozen_days, progress]",
+				[state.day, state.frozen_days, state.tasks[0].progress], row)
+		if error != "":
+			return error
+	return _expect("T50 task lines", _task_lines(state),
+			["Day 5: Test Administrator made 2 progress on Foundry Quota"])
+
+
+func test_t51_a_missing_worker_on_a_frozen_task() -> String:
+	var state := _response_state()
+	state.frozen_days = 1
+	state.tasks[0].progress = 7
+	state.tasks[0].assigned_subordinates = ["missing"]
+	state.advance_tick()
+	var error := _expect_all([
+		["T51 log of the frozen day", Array(state.events_log), []],
+		["T51 workers after the frozen day", state.tasks[0].assigned_subordinates, ["missing"]],
+	])
+	if error != "":
+		return error
+	state.advance_tick()
+	return _expect_all([
+		["T51 workers", state.tasks[0].assigned_subordinates, []],
+		["T51 progress", state.tasks[0].progress, 7],
+		["T51 task lines", _task_lines(state),
+				["Day 4: Task 'Foundry Quota' paused because its assigned subordinate is missing."]],
+	])
+
+
+## The edge case "Out-of-step fields": there is nothing to take off.
+func test_a_move_from_a_task_that_is_gone() -> String:
+	var state := _response_state()
+	state.subordinates[0].current_task = "gone"
+	return _expect_all([
+		["Move from a gone task", state.assign_subordinate_to_task("agent", "response"), true],
+		["Move from a gone task, current_task", state.subordinates[0].current_task, "response"],
+		["Move from a gone task, work", _work(state), [[0, []], [0, []], [0, []], [0, ["agent"]]]],
+	])
+
+
+## `is_response` decides it, not the id.
+func test_k1_the_response_task_is_not_known_by_its_id() -> String:
+	var state := _state()
+	_add_second(state)
+	state.add_task("a", "A", LOGISTICS, 100)
+	state.add_task("response", "Plain", SECURITY, 100)
+	state.add_task("other", "Other", SECURITY, 100, "", -1, -1, 0, true)
+	return _expect_all([
+		["K1 agent to a", state.assign_subordinate_to_task("agent", "a"), true],
+		["K1 busy agent to a plain task called response",
+				state.assign_subordinate_to_task("agent", "response"), false],
+		["K1 busy agent to the response task", state.assign_subordinate_to_task("agent", "other"), true],
+		["K1 second to the response task", state.assign_subordinate_to_task("second", "other"), true],
+		["K1 work", _work(state), [[0, []], [0, []], [0, ["agent", "second"]]]],
 	])

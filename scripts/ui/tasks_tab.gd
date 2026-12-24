@@ -10,7 +10,9 @@ extends VBoxContainer
 signal assign_requested(subordinate_id: String, task_id: String)
 
 ## What the player chose. Kept here because a box forgets its choice when it is
-## refilled, and because a chosen task can leave the choices and come back.
+## refilled, and because a chosen task can leave the choices and come back. The
+## task name is the last one shown: a later response task has the same id as the
+## one before it, but can have another name.
 var _subordinate_id: String = ""
 var _subordinate_name: String = ""
 var _task_id: String = ""
@@ -21,6 +23,9 @@ var _task_name: String = ""
 ## After game over Assign is disabled, but the boxes can still be used.
 func refresh(game: GameState) -> void:
 	_refill_box(get_node("%SubordinateBox"), game.subordinates, _subordinate_id, _subordinate_name)
+	for task in game.tasks:
+		if task.id == _task_id:
+			_task_name = task.name
 	_refill_box(get_node("%TaskBox"), game.tasks, _task_id, _task_name)
 	get_node("%AssignButton").disabled = game.is_game_over()
 
