@@ -1,11 +1,23 @@
 extends RefCounted
-## Tests T1 to T3 from hub/specs/threats.md: the constants and Threat.form.
+## Tests T1 to T21 from hub/specs/threats.md.
 ## Expected values are for today's numbers in Balance.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const GANG := Threat.Kind.GANG_RAID
 const BANDIT := Threat.Kind.BANDIT_RAID
 const RIOT := Threat.Kind.RIOT
+
+const LOGISTICS := Subordinate.GovernanceArea.LOGISTICS
+const SECURITY := Subordinate.GovernanceArea.SECURITY
+const MATERIALS := ResourceStockpile.ResourceType.MATERIALS
+
+## The seeds of the T4 table: a threat forms on the first day of a test state.
+const SMALL_GANG := 63
+const LARGE_GANG := 24
+const SMALL_BANDIT := 85
+const LARGE_BANDIT := 2
+const SMALL_RIOT := 18
+const LARGE_RIOT := 480
 
 const CONSTANTS := {
 	"THREAT_CHANCE": 0.08,
@@ -122,4 +134,743 @@ func test_t3_odds() -> String:
 				counts[1 + 2 * [GANG, BANDIT, RIOT].find(threat.kind) + int(threat.is_large)] += 1
 		if counts != ODDS[hungry]:
 			return "T3 hungry %s: expected %s, got %s" % [hungry, ODDS[hungry], counts]
+	return ""
+
+
+# Whole days.
+
+func _subordinate(id: String, display_name: String, sides: int) -> Subordinate:
+	var pools: Array[DicePool] = []
+	for i in 3:
+		var pool := DicePool.new()
+		pool.dice = [sides]
+		pools.append(pool)
+	return Subordinate.new(id, display_name, pools[0], pools[1], pools[2])
+
+
+## The spec's standard setup.
+func _state() -> GameState:
+	var state := GameState.new(RandomNumberGenerator.new())
+	state.subordinates = [
+		_subordinate("agent", "Test Administrator", 6),
+		_subordinate("second", "Second Administrator", 10),
+		_subordinate("third", "Third Administrator", 3),
+	]
+	state.tasks = []
+	return state
+
+
+## The spec's formed setup, for the threat of this seed. It is day 2, and the
+## places are 0 forge, 1 drill and 2 response. The next tick is the strike day.
+func _formed(threat_seed: int) -> GameState:
+	var state := _state()
+	state.add_task("forge", "Forge", LOGISTICS, 100, "", -1, MATERIALS, 5)
+	state.add_task("drill", "Drill", SECURITY, 10, "", 5)
+	state.rng.seed = threat_seed
+	state.advance_tick()
+	state.resources.materials = 100
+	state.resources.biologics = 100
+	state.resources.minerals = 20
+	state.tribute.days_until_due = 100
+	state.events_log.clear()
+	state.threat.days_left = 1
+	return state
+
+
+func _amounts(state: GameState) -> Array:
+	return [state.resources.materials, state.resources.biologics, state.resources.minerals]
+
+
+func _injured_days(state: GameState) -> Array:
+	return state.subordinates.map(func(each: Subordinate) -> int: return each.injured_days)
+
+
+func _current_tasks(state: GameState) -> Array:
+	return state.subordinates.map(func(each: Subordinate) -> String: return each.current_task)
+
+
+func _ids(tasks: Array[SimTask]) -> Array:
+	return Array(tasks).map(func(task: SimTask) -> String: return task.id)
+
+
+## The id, the progress and the workers of each task.
+func _work(state: GameState) -> Array:
+	return Array(state.tasks).map(func(task: SimTask) -> Array:
+		return [task.id, task.progress, Array(task.assigned_subordinates.duplicate())])
+
+
+## The kind, is_large, days_left and riot_days, or null for no threat.
+func _fields(threat: Threat) -> Variant:
+	if threat == null:
+		return null
+	return [threat.kind, threat.is_large, threat.days_left, threat.riot_days]
+
+
+## The spec's "Next". It moves the generator, so take it last.
+func _next(state: GameState) -> int:
+	return state.rng.randi_range(1, 1000)
+
+
+## Returns "" if type and value are equal, or a message starting with the label.
+func _expect(label: String, actual: Variant, expected: Variant) -> String:
+	if typeof(actual) == typeof(expected) and actual == expected:
+		return ""
+	return "%s: expected %s, got %s" % [label, str(expected), str(actual)]
+
+
+## Takes [label, actual, expected] rows and returns the first difference.
+func _expect_all(rows: Array) -> String:
+	for row: Array in rows:
+		var error := _expect(row[0], row[1], row[2])
+		if error != "":
+			return error
+	return ""
+
+
+## Makes each [subordinate, task] assignment. Returns "" if all were accepted.
+func _assign(state: GameState, pairs: Array) -> String:
+	for pair: Array in pairs:
+		if not state.assign_subordinate_to_task(pair[0], pair[1]):
+			return "assigning %s to %s was refused" % pair
+	return ""
+
+
+func test_t4_forming_within_a_day() -> String:
+	# Seed, threat, its name, task name, description, required, resources, Next.
+	for row: Array in [
+		[SMALL_GANG, [GANG, false, 3, 0], "small underhive gang raid", "Stop the Gang Raid",
+				"Hunt down the underhive gang before it raids the Biologics stores", 12, [52, 27, 20], 588],
+		[LARGE_GANG, [GANG, true, 4, 0], "large underhive gang raid", "Stop the Gang Raid",
+				"Hunt down the underhive gang before it raids the Biologics stores", 24, [51, 28, 21], 288],
+		[SMALL_BANDIT, [BANDIT, false, 3, 0], "small outland bandit raid", "Stop the Bandit Raid",
+				"Drive off the outland bandits before they raid the Materials stores", 12, [51, 27, 21], 589],
+		[LARGE_BANDIT, [BANDIT, true, 4, 0], "large outland bandit raid", "Stop the Bandit Raid",
+				"Drive off the outland bandits before they raid the Materials stores", 24, [52, 28, 20], 781],
+		[SMALL_RIOT, [RIOT, false, 3, 0], "small riot", "Put Down the Riot",
+				"Restore order in the streets", 12, [51, 27, 21], 206],
+		[LARGE_RIOT, [RIOT, true, 4, 0], "large riot", "Put Down the Riot",
+				"Restore order in the streets", 24, [51, 27, 20], 965],
+	]:
+		var state := _state()
+		state.rng.seed = row[0]
+		state.advance_tick()
+		var label := "T4 seed %d " % row[0]
+		var error := _expect_all([
+			[label + "log", Array(state.events_log), [
+				"Day 2: THREAT: A %s is forming. It strikes in %d days." % [row[2], row[1][2]],
+			]],
+			[label + "threat", _fields(state.threat), row[1]],
+			[label + "tasks", _work(state), [["response", 0, []]]],
+			[label + "resources", _amounts(state), row[6]],
+			[label + "Next", _next(state), row[7]],
+		])
+		if error != "":
+			return error
+		var task := state.tasks[0]
+		error = _expect(label + "task",
+				[task.name, task.description, task.area, task.required_progress, task.is_response,
+				task.duration_ticks, task.payout_type, task.payout_amount],
+				[row[3], row[4], SECURITY, row[5], true, -1, -1, 0])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t4_forming_on_a_hungry_day() -> String:
+	var fed := _state()
+	fed.rng.seed = 3
+	fed.advance_tick()
+	var hungry := _state()
+	hungry.resources.biologics = 0
+	hungry.rng.seed = 3
+	hungry.advance_tick()
+	return _expect_all([
+		["T4 fed, log", Array(fed.events_log), []],
+		["T4 fed, threat", _fields(fed.threat), null],
+		["T4 hungry, log", Array(hungry.events_log), [
+			"Day 2: The city went hungry. It needed 4 Biologics and had 1.",
+			"Day 2: THREAT: A small riot is forming. It strikes in 3 days.",
+		]],
+		["T4 hungry, hungry_days", hungry.population.hungry_days, 1],
+		["T4 hungry, resources", _amounts(hungry), [51, 0, 20]],
+		["T4 hungry, Next", _next(hungry), 345],
+	])
+
+
+func test_t5_draws_by_hand() -> String:
+	for biologics: int in [30, 0]:
+		var chance := 0.08 if biologics > 0 else 0.24
+		var riot_share := 0.5 if biologics > 0 else 0.75
+		for seed_value in range(1, 501):
+			var state := _state()
+			state.resources.biologics = biologics
+			state.rng.seed = seed_value
+			state.advance_tick()
+
+			var by_hand := _rng(seed_value)
+			by_hand.randi_range(1, 3)
+			by_hand.randi_range(1, 2)
+			by_hand.randi_range(0, 2)
+			var forms := by_hand.randf() < chance
+			if forms:
+				if by_hand.randf() >= riot_share:
+					by_hand.randf()
+				by_hand.randf()
+			if by_hand.randf() < 0.1:
+				if by_hand.randi_range(0, 2) == 0:
+					by_hand.randi_range(3, 8)
+			var error := _expect("T5 seed %d, Biologics %d [threat is set, rng.state]" % [seed_value, biologics],
+					[state.threat != null, state.rng.state], [forms, by_hand.state])
+			if error != "":
+				return error
+	return ""
+
+
+func test_t6_the_countdown() -> String:
+	# Seed, days_left after each day before the strike, resources, Next, log.
+	for row: Array in [
+		[SMALL_GANG, [3, 2, 1], [58, 4, 22], 447, [
+			"Day 5: THREAT: A small underhive gang raid is forming. It strikes in 3 days.",
+			"Day 8: The small underhive gang raid struck and took 15 Biologics.",
+		]],
+		[LARGE_BANDIT, [4, 3, 2, 1], [30, 16, 25], 627, [
+			"Day 5: THREAT: A large outland bandit raid is forming. It strikes in 4 days.",
+			"Day 9: The large outland bandit raid struck and took 30 Materials.",
+		]],
+	]:
+		var label := "T6 seed %d " % row[0]
+		var state := _state()
+		state.day = 4
+		state.rng.seed = row[0]
+		for days_left: int in row[1]:
+			state.advance_tick()
+			if state.threat == null:
+				return label + "day %d: there is no threat" % state.day
+			var error := _expect(label + "day %d [days_left, tasks]" % state.day,
+					[state.threat.days_left, _ids(state.tasks)], [days_left, ["response"]])
+			if error != "":
+				return error
+		state.advance_tick()
+		var error := _expect_all([
+			[label + "threat", _fields(state.threat), null],
+			[label + "tasks", _ids(state.tasks), []],
+			[label + "log", Array(state.events_log), row[4]],
+			[label + "resources", _amounts(state), row[2]],
+			[label + "Next", _next(state), row[3]],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t7_averted_on_the_last_possible_day() -> String:
+	# Seed, workers, progress after each day before the strike day, resources, Next, log.
+	for row: Array in [
+		[300, ["agent"], [5, 10], [55, 20, 23], 670, [
+			"Day 5: THREAT: A small riot is forming. It strikes in 3 days.",
+			"Day 6: Test Administrator made 5 progress on Put Down the Riot",
+			"Day 7: Test Administrator made 5 progress on Put Down the Riot",
+			"Day 8: Test Administrator made 4 progress on Put Down the Riot",
+			"Day 8: Task 'Put Down the Riot' completed!",
+			"Day 8: The small riot was averted.",
+		]],
+		[4188, ["agent", "second"], [3, 11, 19], [60, 18, 25], 64, [
+			"Day 5: THREAT: A large underhive gang raid is forming. It strikes in 4 days.",
+			"Day 6: Test Administrator made 2 progress on Stop the Gang Raid",
+			"Day 6: Second Administrator made 1 progress on Stop the Gang Raid",
+			"Day 7: Test Administrator made 5 progress on Stop the Gang Raid",
+			"Day 7: Second Administrator made 3 progress on Stop the Gang Raid",
+			"Day 8: Test Administrator made 1 progress on Stop the Gang Raid",
+			"Day 8: Second Administrator made 7 progress on Stop the Gang Raid",
+			"Day 9: Test Administrator made 3 progress on Stop the Gang Raid",
+			"Day 9: Second Administrator made 10 progress on Stop the Gang Raid",
+			"Day 9: Task 'Stop the Gang Raid' completed!",
+			"Day 9: The large underhive gang raid was averted.",
+		]],
+	]:
+		var label := "T7 seed %d " % row[0]
+		var state := _state()
+		state.day = 4
+		state.rng.seed = row[0]
+		state.advance_tick()
+		for id: String in row[1]:
+			var refused := _assign(state, [[id, "response"]])
+			if refused != "":
+				return label + refused
+		for progress: int in row[2]:
+			state.advance_tick()
+			var error := _expect(label + "day %d work" % state.day, _work(state),
+					[["response", progress, row[1]]])
+			if error != "":
+				return error
+		state.advance_tick()
+		var error := _expect_all([
+			[label + "log", Array(state.events_log), row[5]],
+			[label + "threat", _fields(state.threat), null],
+			[label + "tasks", _ids(state.tasks), []],
+			[label + "completed_tasks", _ids(state.completed_tasks), []],
+			[label + "current tasks", _current_tasks(state), ["", "", ""]],
+			[label + "resources", _amounts(state), row[3]],
+			[label + "Next", _next(state), row[4]],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t8_a_new_threat_on_the_day_one_is_averted() -> String:
+	var state := _formed(SMALL_GANG)
+	state.threat.days_left = 2
+	state.tasks[2].progress = 11
+	var error := _assign(state, [["agent", "response"]])
+	if error != "":
+		return "T8: " + error
+	state.rng.seed = 215
+	state.advance_tick()
+	error = _expect_all([
+		["T8 log", Array(state.events_log), [
+			"Day 3: Test Administrator made 2 progress on Stop the Gang Raid",
+			"Day 3: Task 'Stop the Gang Raid' completed!",
+			"Day 3: The small underhive gang raid was averted.",
+			"Day 3: THREAT: A large outland bandit raid is forming. It strikes in 4 days.",
+		]],
+		["T8 threat", _fields(state.threat), [BANDIT, true, 4, 0]],
+		["T8 work", _work(state), [["forge", 0, []], ["drill", 0, []], ["response", 0, []]]],
+	])
+	if error != "":
+		return error
+	return _expect_all([
+		["T8 task name", state.tasks[2].name, "Stop the Bandit Raid"],
+		["T8 required", state.tasks[2].required_progress, 24],
+		["T8 current tasks", _current_tasks(state), ["", "", ""]],
+		["T8 resources", _amounts(state), [101, 98, 22]],
+		["T8 Next", _next(state), 519],
+	])
+
+
+func test_t9_what_a_raid_takes() -> String:
+	# Seed of the threat, then [start, taken, left] for each case.
+	for raid: Array in [
+		[SMALL_GANG, [[22, 15, 5], [17, 15, 0], [16, 14, 0], [2, 0, 0]]],
+		[LARGE_GANG, [[37, 30, 5], [32, 30, 0], [31, 29, 0], [2, 0, 0]]],
+		[SMALL_BANDIT, [[19, 15, 5], [14, 15, 0], [13, 14, 0], [-1, 0, 0]]],
+		[LARGE_BANDIT, [[34, 30, 5], [29, 30, 0], [28, 29, 0], [-1, 0, 0]]],
+	]:
+		for case: Array in raid[1]:
+			var state := _formed(raid[0])
+			var is_gang := state.threat.kind == GANG
+			var size := "large" if state.threat.is_large else "small"
+			var label := "T9 %s %s from %d, " % [size, "gang" if is_gang else "bandit", case[0]]
+			if is_gang:
+				state.resources.biologics = case[0]
+			else:
+				state.resources.materials = case[0]
+			var error := _assign(state, [["agent", "response"]])
+			if error != "":
+				return label + error
+			state.rng.seed = 1
+			state.advance_tick()
+			var lines := [
+				"Day 3: Test Administrator made 4 progress on Stop the Gang Raid",
+				"Day 3: The %s underhive gang raid struck and took %d Biologics." % [size, case[1]],
+			] if is_gang else [
+				"Day 3: Test Administrator made 4 progress on Stop the Bandit Raid",
+				"Day 3: The %s outland bandit raid struck and took %d Materials." % [size, case[1]],
+			]
+			error = _expect_all([
+				[label + "log", Array(state.events_log), lines],
+				[label + "resources", _amounts(state), [101, case[2], 21] if is_gang else [case[2], 98, 21]],
+				[label + "threat", _fields(state.threat), null],
+				[label + "work", _work(state), [["forge", 0, []], ["drill", 0, []]]],
+				[label + "completed_tasks", _ids(state.completed_tasks), []],
+				[label + "current tasks", _current_tasks(state), ["", "", ""]],
+				[label + "Next", _next(state), 926],
+			])
+			if error != "":
+				return error
+	return ""
+
+
+func test_t10_a_riot_of_several_days() -> String:
+	var state := _formed(SMALL_RIOT)
+	var error := _assign(state, [["agent", "forge"]])
+	if error != "":
+		return "T10: " + error
+	state.rng.seed = 1989
+	# Day, riot_days, frozen_days, injured_days, work of forge, resources.
+	for row: Array in [
+		[3, 1, 1, [0, 0, 0], ["forge", 3, ["agent"]], [101, 98, 22]],
+		[4, 2, 0, [0, 0, 0], ["forge", 3, ["agent"]], [103, 88, 23]],
+		[5, 3, 0, [3, 0, 0], ["forge", 8, []], [105, 85, 24]],
+		[6, 4, 0, [2, 0, 0], ["forge", 8, []], [108, 70, 24]],
+		[7, 5, 0, [1, 0, 0], ["forge", 8, []], [111, 54, 25]],
+	]:
+		state.advance_tick()
+		error = _expect_all([
+			["T10 day", state.day, row[0]],
+			["T10 day %d threat" % row[0], _fields(state.threat), [RIOT, false, 0, row[1]]],
+			["T10 day %d frozen_days" % row[0], state.frozen_days, row[2]],
+			["T10 day %d injured_days" % row[0], _injured_days(state), row[3]],
+			["T10 day %d work" % row[0], _work(state), [row[4], ["drill", 0, []], ["response", 0, []]]],
+			["T10 day %d resources" % row[0], _amounts(state), row[5]],
+		])
+		if error != "":
+			return error
+	return _expect_all([
+		["T10 required", state.tasks[2].required_progress, 12],
+		["T10 log", Array(state.events_log), [
+			"Day 3: Test Administrator made 3 progress on Forge",
+			"Day 3: The small riot has broken out.",
+			"Day 3: The riot froze work. Paying tasks will not advance tomorrow.",
+			"Day 4: The riot destroyed 8 Biologics.",
+			"Day 5: Test Administrator made 5 progress on Forge",
+			"Day 5: The riot injured Test Administrator, who cannot be assigned for 3 days.",
+			"Day 6: The riot destroyed 12 Biologics.",
+			"Day 7: The riot destroyed 14 Biologics.",
+		]],
+		["T10 Next", _next(state), 635],
+	])
+
+
+func test_t11_food_on_three_days_then_put_down() -> String:
+	# Size, seed of the threat, destroyed, Biologics after each day, resources at the end.
+	for row: Array in [
+		["small", SMALL_RIOT, [6, 8, 10], [91, 81, 69], [108, 67, 23]],
+		["large", LARGE_RIOT, [10, 12, 14], [87, 73, 57], [108, 55, 23]],
+	]:
+		var label := "T11 %s " % row[0]
+		var state := _formed(row[1])
+		state.rng.seed = 22
+		var lines := ["Day 3: The %s riot has broken out." % row[0]]
+		for i in 3:
+			state.advance_tick()
+			lines.append("Day %d: The riot destroyed %d Biologics." % [i + 3, row[2][i]])
+			var error := _expect(label + "Biologics after day %d" % (i + 3), state.resources.biologics, row[3][i])
+			if error != "":
+				return error
+		state.tasks[2].progress = state.tasks[2].required_progress - 1
+		var error := _assign(state, [["agent", "response"]])
+		if error != "":
+			return label + error
+		state.advance_tick()
+		lines.append_array([
+			"Day 6: Test Administrator made 2 progress on Put Down the Riot",
+			"Day 6: Task 'Put Down the Riot' completed!",
+			"Day 6: The %s riot was put down after 3 days." % row[0],
+		])
+		error = _expect_all([
+			[label + "log", Array(state.events_log), lines],
+			[label + "threat", _fields(state.threat), null],
+			[label + "current tasks", _current_tasks(state), ["", "", ""]],
+			[label + "work", _work(state), [["forge", 0, []], ["drill", 0, []]]],
+			[label + "resources", _amounts(state), row[4]],
+			[label + "Next", _next(state), 475],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t12_too_little_food() -> String:
+	# Size, seed of the threat, Biologics at the start, taken. None are left.
+	for row: Array in [
+		["small", SMALL_RIOT, 9, 6],
+		["small", SMALL_RIOT, 8, 5],
+		["small", SMALL_RIOT, 3, 0],
+		["large", LARGE_RIOT, 13, 10],
+		["large", LARGE_RIOT, 12, 9],
+		["large", LARGE_RIOT, 3, 0],
+	]:
+		var label := "T12 %s from %d, " % [row[0], row[2]]
+		var state := _formed(row[1])
+		state.resources.biologics = row[2]
+		state.rng.seed = 22
+		state.advance_tick()
+		var error := _expect_all([
+			[label + "log", Array(state.events_log), [
+				"Day 3: The %s riot has broken out." % row[0],
+				"Day 3: The riot destroyed %d Biologics." % row[3],
+			]],
+			[label + "Biologics", state.resources.biologics, 0],
+			[label + "Next", _next(state), 438],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t13_who_is_injured() -> String:
+	# Seed, place of the injured, current tasks after, work of forge and of
+	# response, resources, Next after three more days.
+	for row: Array in [
+		[317, 0, ["", "response", ""], ["forge", 4, []], ["response", 3, ["second"]], [102, 98, 22], 824],
+		[75, 1, ["forge", "", ""], ["forge", 3, ["agent"]], ["response", 4, []], [101, 98, 20], 532],
+		[627, 2, ["forge", "response", ""], ["forge", 5, ["agent"]], ["response", 2, ["second"]], [103, 97, 21], 785],
+	]:
+		var label := "T13 seed %d " % row[0]
+		var state := _formed(LARGE_RIOT)
+		var error := _assign(state, [["agent", "forge"], ["second", "response"]])
+		if error != "":
+			return label + error
+		var injured := state.subordinates[row[1]]
+		state.rng.seed = row[0]
+		state.advance_tick()
+		var injured_days := [0, 0, 0]
+		injured_days[row[1]] = 3
+		error = _expect_all([
+			[label + "injured_days", _injured_days(state), injured_days],
+			[label + "current tasks", _current_tasks(state), row[2]],
+			[label + "work", _work(state), [row[3], ["drill", 0, []], row[4]]],
+			[label + "resources", _amounts(state), row[5]],
+			[label + "last line", state.events_log[-1],
+					"Day 3: The riot injured %s, who cannot be assigned for 3 days." % injured.name],
+		])
+		if error == "":
+			error = _check_refused(label + "day 3 ", state, injured.id)
+		if error != "":
+			return error
+		for i in 3:
+			state.advance_tick()
+			injured_days[row[1]] = 2 - i
+			var day_label := label + "day %d " % (i + 4)
+			error = _expect_all([
+				[day_label + "injured_days", _injured_days(state), injured_days],
+				[day_label + "last line", state.events_log[-1],
+						"Day %d: The riot destroyed %d Biologics." % [i + 4, 12 + 2 * i]],
+			])
+			if error == "" and i < 2:
+				error = _check_refused(day_label, state, injured.id)
+			if error != "":
+				return error
+		error = _expect_all([
+			[label + "Next", _next(state), row[6]],
+			[label + "to forge again", state.assign_subordinate_to_task(injured.id, "forge"), true],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+## Every task refuses this subordinate, and nothing changes.
+func _check_refused(label: String, state: GameState, id: String) -> String:
+	var before := [_work(state), _current_tasks(state), _injured_days(state),
+			state.events_log.duplicate(), state.rng.state]
+	for task_id: String in ["forge", "drill", "response"]:
+		var accepted := state.assign_subordinate_to_task(id, task_id)
+		var after := [_work(state), _current_tasks(state), _injured_days(state),
+				state.events_log.duplicate(), state.rng.state]
+		var error := _expect("%s%s to %s [accepted, state]" % [label, id, task_id],
+				[accepted, after], [false, before])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t14_counting_only_the_uninjured() -> String:
+	# injured_days before and after, Biologics, second line, Next.
+	for row: Array in [
+		[[0, 0, 0], [0, 0, 3], 97,
+				"Day 3: The riot injured Third Administrator, who cannot be assigned for 3 days.", 84],
+		[[2, 0, 0], [1, 3, 0], 97,
+				"Day 3: The riot injured Second Administrator, who cannot be assigned for 3 days.", 84],
+		[[2, 0, 2], [1, 3, 1], 97,
+				"Day 3: The riot injured Second Administrator, who cannot be assigned for 3 days.", 474],
+		[[2, 2, 2], [1, 1, 1], 91, "Day 3: The riot destroyed 6 Biologics.", 474],
+	]:
+		var label := "T14 %s " % [row[0]]
+		var state := _formed(SMALL_RIOT)
+		for i in 3:
+			state.subordinates[i].injured_days = row[0][i]
+		state.rng.seed = 39
+		state.advance_tick()
+		var error := _expect_all([
+			[label + "injured_days", _injured_days(state), row[1]],
+			[label + "Biologics", state.resources.biologics, row[2]],
+			[label + "log", Array(state.events_log), ["Day 3: The small riot has broken out.", row[3]]],
+			[label + "Next", _next(state), row[4]],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t15_a_freeze_and_the_day_after() -> String:
+	var state := _formed(LARGE_RIOT)
+	var error := _assign(state, [["agent", "forge"], ["second", "drill"], ["third", "response"]])
+	if error != "":
+		return "T15: " + error
+	state.rng.seed = 3
+	# frozen_days, progress of forge, drill and response, resources.
+	for row: Array in [
+		[1, 1, 1, 1, [101, 98, 22]],
+		[0, 1, 2, 3, [104, 83, 22]],
+		[0, 4, 3, 6, [107, 66, 24]],
+	]:
+		state.advance_tick()
+		var label := "T15 day %d " % state.day
+		error = _expect_all([
+			[label + "frozen_days", state.frozen_days, row[0]],
+			[label + "work", _work(state), [
+				["forge", row[1], ["agent"]], ["drill", row[2], ["second"]], ["response", row[3], ["third"]],
+			]],
+			[label + "current tasks", _current_tasks(state), ["forge", "drill", "response"]],
+			[label + "resources", _amounts(state), row[4]],
+		])
+		if error != "":
+			return error
+	return _expect_all([
+		["T15 log", Array(state.events_log), [
+			"Day 3: Test Administrator made 1 progress on Forge",
+			"Day 3: Second Administrator made 1 progress on Drill",
+			"Day 3: Third Administrator made 1 progress on Put Down the Riot",
+			"Day 3: The large riot has broken out.",
+			"Day 3: The riot froze work. Paying tasks will not advance tomorrow.",
+			"Day 4: Second Administrator made 1 progress on Drill",
+			"Day 4: Third Administrator made 2 progress on Put Down the Riot",
+			"Day 4: The riot destroyed 12 Biologics.",
+			"Day 5: Test Administrator made 3 progress on Forge",
+			"Day 5: Second Administrator made 1 progress on Drill",
+			"Day 5: Third Administrator made 3 progress on Put Down the Riot",
+			"Day 5: The riot destroyed 14 Biologics.",
+		]],
+		["T15 Next", _next(state), 294],
+	])
+
+
+func test_t16_put_down_after_one_day() -> String:
+	var state := _formed(SMALL_RIOT)
+	state.tasks[2].progress = 5
+	var error := _assign(state, [["agent", "response"], ["second", "forge"]])
+	if error != "":
+		return "T16: " + error
+	state.rng.seed = 1
+	state.advance_tick()
+	error = _expect("T16 response after day 3", state.tasks[2].progress, 6)
+	if error != "":
+		return error
+	state.advance_tick()
+	state.advance_tick()
+	return _expect_all([
+		["T16 log", Array(state.events_log), [
+			"Day 3: Second Administrator made 8 progress on Forge",
+			"Day 3: Test Administrator made 1 progress on Put Down the Riot",
+			"Day 3: The small riot has broken out.",
+			"Day 3: The riot froze work. Paying tasks will not advance tomorrow.",
+			"Day 4: Test Administrator made 6 progress on Put Down the Riot",
+			"Day 4: Task 'Put Down the Riot' completed!",
+			"Day 4: The small riot was put down after 1 day.",
+			"Day 5: Second Administrator made 1 progress on Forge",
+		]],
+		["T16 resources", _amounts(state), [107, 92, 22]],
+		["T16 Next", _next(state), 506],
+	])
+
+
+func test_t17_effect_odds() -> String:
+	# Food, freeze, injury.
+	var counts := [0, 0, 0]
+	for seed_value in range(1, 1001):
+		var state := _formed(SMALL_RIOT)
+		state.rng.seed = seed_value
+		state.advance_tick()
+		# The line after the outbreak.
+		var line := state.events_log[1]
+		for i in 3:
+			if line.contains(["The riot destroyed", "The riot froze work", "The riot injured"][i]):
+				counts[i] += 1
+	return _expect("T17 [food, freeze, injury]", counts, [514, 319, 167])
+
+
+func test_t18_no_second_threat() -> String:
+	# Seed of the threat, days_left and riot_days before the tick, fields after it.
+	for row: Array in [
+		[SMALL_GANG, 3, 0, [GANG, false, 2, 0]],
+		[SMALL_RIOT, 0, 1, [RIOT, false, 0, 2]],
+	]:
+		for seed_value in range(1, 201):
+			var state := _formed(row[0])
+			var threat := state.threat
+			threat.days_left = row[1]
+			threat.riot_days = row[2]
+			state.resources.biologics = 0
+			state.rng.seed = seed_value
+			state.advance_tick()
+			var label := "T18 threat %d, seed %d " % [row[0], seed_value]
+			var error := _expect_all([
+				[label + "is the same object", state.threat == threat, true],
+				[label + "fields", _fields(state.threat), row[3]],
+				[label + "hungry_days", state.population.hungry_days, 1],
+				[label + "tasks", _ids(state.tasks), ["forge", "drill", "response"]],
+				[label + "has a THREAT line", state.events_log.any(
+						func(line: String) -> bool: return line.contains("THREAT")), false],
+			])
+			if error != "":
+				return error
+	return ""
+
+
+func test_t19_over_long_games() -> String:
+	for seed_value in range(1, 51):
+		var state := GameState.new(_rng(seed_value))
+		for tick in range(1, 201):
+			state.resources.materials = 5000
+			state.resources.biologics = 0 if tick % 2 == 1 else 500
+			state.advance_tick()
+			var expected := ["quota", "harvest", "audit"]
+			if state.threat != null:
+				expected.append("response")
+			var still_injured := 0
+			for days: int in _injured_days(state):
+				if days == 1 or days == 2:
+					still_injured += 1
+			var error := _expect("T19 seed %d, tick %d [tasks, is_response of the last, at most two still injured]"
+					% [seed_value, tick],
+					[_ids(state.tasks), state.tasks[-1].is_response, still_injured <= 2],
+					[expected, state.threat != null, true])
+			if error != "":
+				return error
+		var error := _expect("T19 seed %d [day, over]" % seed_value, [state.day, state.is_game_over()], [201, false])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t20_famine_stops_the_threat_step() -> String:
+	var state := _formed(SMALL_GANG)
+	state.resources.biologics = 0
+	state.population.hungry_days = 2
+	state.rng.seed = 1
+	state.advance_tick()
+	return _expect_all([
+		["T20 log", Array(state.events_log), [
+			"Day 3: The city went hungry. It needed 4 Biologics and had 1.",
+			"Day 3: FAMINE: The city has starved.",
+		]],
+		["T20 threat", _fields(state.threat), [GANG, false, 1, 0]],
+		["T20 tasks", _ids(state.tasks), ["forge", "drill", "response"]],
+		["T20 Next", _next(state), 749],
+	])
+
+
+func test_t21_a_bandit_raid_on_tribute_day() -> String:
+	# Materials at the start, last line, Materials after, failed, Next.
+	for row: Array in [
+		[43, "Day 3: WARNING: Failed to pay Imperial tribute! Consequences incoming...", 29, true, 749],
+		[44, "Day 3: Imperial tribute of 30 Materials paid.", 0, false, 730],
+	]:
+		var label := "T21 from %d, " % row[0]
+		var state := _formed(SMALL_BANDIT)
+		state.tribute.days_until_due = 1
+		state.resources.materials = row[0]
+		state.rng.seed = 1
+		state.advance_tick()
+		var error := _expect_all([
+			[label + "log", Array(state.events_log),
+					["Day 3: The small outland bandit raid struck and took 15 Materials.", row[1]]],
+			[label + "Materials", state.resources.materials, row[2]],
+			[label + "failed", state.tribute.failed, row[3]],
+			[label + "Next", _next(state), row[4]],
+		])
+		if error != "":
+			return error
 	return ""
