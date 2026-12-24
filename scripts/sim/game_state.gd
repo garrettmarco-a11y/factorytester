@@ -1,7 +1,7 @@
 class_name GameState
 extends RefCounted
 ## The whole simulation. One call to advance_tick moves it forward by one day.
-## Specs: hub/specs/daily-tick.md (G1 to G7) and hub/specs/tasks.md (K3 to K5
+## Specs: hub/specs/daily-tick.md (G1 to G8) and hub/specs/tasks.md (K3 to K5
 ## and K7 to K10).
 
 ## The only source of randomness.
@@ -58,9 +58,16 @@ func assign_subordinate_to_task(subordinate_id: String, task_id: String) -> bool
 	return true
 
 
+## Only a failed tribute ends the game.
+func is_game_over() -> bool:
+	return tribute.failed
+
+
 ## One day. The order of the steps is fixed by rule G4: it decides the order of
-## the draws and of the log lines.
+## the draws and of the log lines. Does nothing once the game is over.
 func advance_tick() -> void:
+	if is_game_over():
+		return
 	day += 1
 	tribute.count_down()
 	for task in tasks:
@@ -69,6 +76,8 @@ func advance_tick() -> void:
 	resources.generate_daily(rng)
 	if tribute.is_due():
 		events_log.append(tribute.handle(resources, day))
+		if is_game_over():
+			return
 	# Writes its own log line.
 	_random_events.check(rng, day, resources, events_log)
 
