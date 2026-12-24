@@ -47,6 +47,42 @@ class CoordinatorTest(unittest.TestCase):
         self.assertEqual(self.c.report(oid, "builder-1", "crash"), "queued")
         self.assertEqual(self.c.list()[0]["failures"], 0)
 
+    def test_five_crashes_in_a_row_block_the_order_but_retries_do_not(self):
+        oid = self.c.submit("code", "x")
+        for _ in range(10):
+            self.c.claim("i", "builder")
+            self.assertEqual(self.c.report(oid, "i", "retry", "not ready"), "queued")
+        for expected in ("queued",) * 4 + ("blocked",):
+            self.c.claim("b", "builder")
+            self.assertEqual(self.c.report(oid, "b", "crash", "boom"), expected)
+        self.assertIn("crashed 5 times in a row", self.c.list()[0]["note"])
+        self.c.unblock(oid)
+        self.c.claim("b", "builder")
+        self.assertEqual(self.c.report(oid, "b", "crash", "boom"), "queued")
+
+    def test_a_pass_clears_the_crash_count(self):
+        oid = self.c.submit("code", "x")
+        for _ in range(4):
+            self.c.claim("b", "builder")
+            self.c.report(oid, "b", "crash")
+        self.c.claim("b", "builder")
+        self.c.report(oid, "b", "pass")
+        self.assertEqual(self.c.list()[0]["crashes"], 0)
+
+    def test_an_older_queue_file_gains_the_crash_column(self):
+        import sqlite3, tempfile, shutil
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "queue.db")
+        from coordinator import SCHEMA
+        db = sqlite3.connect(path)
+        db.executescript(SCHEMA.replace("crashes", "crashes_removed"))
+        db.execute("INSERT INTO orders (type, title, created_at, updated_at) VALUES ('code', 'old', 1, 1)")
+        db.commit()
+        db.close()
+        c = Coordinator(path)
+        self.assertEqual(c.list()[0]["crashes"], 0)
+
     def test_lost_lease_requeues_and_stops_old_worker(self):
         oid = self.c.submit("code", "x")
         self.c.claim("builder-1", "builder")

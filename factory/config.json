@@ -3,6 +3,7 @@
   "base_branch": "factory/main",
   "git_user": "gmarcofactorybot[bot]",
   "git_email": "gmarcofactorybot[bot]@users.noreply.github.com",
+  "slots": ["planner-1", "analyst-1", "builder-1", "verifier-1", "integrator-1"],
   "godot": "godot",
   "claude": ["claude", "-p", "--output-format", "json", "--permission-mode", "acceptEdits",
              "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash",
@@ -11,6 +12,7 @@
   "session_timeout_minutes": 60,
   "heartbeat_seconds": 60,
   "idle_seconds": 30,
+  "limit_wait_minutes": 10,
   "checks": [
     ["{godot}", "--headless", "--import"],
     ["{godot}", "--headless", "-s", "tests/run_tests.gd"],
