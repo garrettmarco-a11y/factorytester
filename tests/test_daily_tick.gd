@@ -1,6 +1,6 @@
 extends RefCounted
-## Tests T1 to T23 of hub/specs/daily-tick.md. T24 and T25 are not here: they
-## belong in tests/test_balance.gd. T26 to T29 are not written yet.
+## Tests T1 to T23 and T26 to T29 of hub/specs/daily-tick.md. T24 and T25 are not
+## here: they belong in tests/test_balance.gd.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const LOGISTICS := Subordinate.GovernanceArea.LOGISTICS
@@ -12,13 +12,15 @@ const NONE := GameState.GameOverCause.NONE
 const TRIBUTE := GameState.GameOverCause.TRIBUTE
 const FAMINE := GameState.GameOverCause.FAMINE
 
-# Scenarios A, B and C, copied from "The recorded scenarios" in the spec. They
+# Scenarios A, B, C and D, copied from "The recorded scenarios" in the spec. They
 # are recordings of this game. Never adjust them to fit the code.
 #
 # Each row of a DRAWS table is one tick: the sides of each die rolled for tasks,
 # what those dice gave, the resource draws, the draws of the threat step, and the
 # event draws. The dice of all workers on all tasks are in one list, in the order
-# they are rolled. No event draws means that the event check is not made.
+# they are rolled. A pair in the threat step is who is injured: the result of
+# randi_range(0, highest), then the highest. No event draws means that the event
+# check is not made.
 
 ## One row per starting subordinate.
 const A_CONSTRUCTION_DRAWS := [
@@ -275,6 +277,110 @@ const C_LOG := [
 	"Day 13: FAMINE: The city has starved.",
 ]
 
+const D_CONSTRUCTION_DRAWS := [
+	[2, 1, 2, 0.0920, 1, 0.0926, 1, 0.8233, 4],
+	[2, 2, 1, 0.1539, 2, 0.6570, 0.5824, 5],
+	[0, 2, 0, 0.3448, 0.5596, 0.5077, 2],
+]
+
+const D_DRAWS := [
+	[[10, 6, 10, 10], [5, 5, 5, 3], [3, 2, 0], [0.0399, 0.4443, 0.7947], [0.0603, 0, 6]],
+	[[10, 6, 10, 10], [5, 6, 7, 4], [1, 1, 0], [], [0.9984]],
+	[[10, 6, 10, 10], [9, 2, 4, 3], [3, 2, 2], [], [0.0388, 0, 4]],
+	[[10, 6, 10, 10], [8, 3, 3, 6], [3, 2, 0], [0.7047], [0.7450]],
+	[[], [], [1, 2, 2], [0.9422, [2, 2]], [0.7714]],
+	[[10, 6, 10, 10], [3, 4, 1, 4], [1, 1, 2], [0.5628], [0.9154]],
+	[[], [], [1, 1, 0], [0.9769, [0, 1]], [0.2190]],
+	[[10, 10], [1, 3], [3, 1, 2], [0.3510], [0.7929]],
+	[[10], [10], [3, 2, 2], [0.4998], [0.3506]],
+	[[3, 10], [3, 1], [1, 2, 1], [0.0035], [0.4325]],
+	[[10, 6, 3, 10], [3, 1, 2, 4], [3, 1, 1], [0.8174], [0.8758]],
+	[[10, 6, 3], [1, 2, 2], [2, 2, 0], [0.1234], [0.9292]],
+	[[10, 6, 10, 10, 3], [10, 2, 6, 1, 1], [3, 1, 1], [0.2971], [0.8615]],
+	[[10, 6, 10, 10], [1, 1, 9, 3], [2, 1, 0], [0.1723], [0.0355, 1]],
+	[[10, 6, 10, 10, 3], [6, 6, 3, 9, 3], [2, 1, 2], [0.5406], [0.7983]],
+]
+
+const D_TASKS: Array[String] = ["quota", "harvest", "audit"]
+
+const D_STATES := [
+	[2, 10, 8, 0, 0, 53, 28, 26, 6, 30, 0, "small riot, 3, 0", 0, [0, 0, 0]],
+	[3, 0, 0, 1, 0, 66, 37, 26, 5, 30, 0, "small riot, 2, 0", 0, [0, 0, 0]],
+	[4, 11, 7, 2, 0, 69, 35, 32, 4, 30, 0, "small riot, 1, 0", 0, [0, 0, 0]],
+	[5, 0, 0, 3, 0, 84, 45, 32, 3, 30, 0, "small riot, 0, 1", 1, [0, 0, 0]],
+	[6, 0, 0, 4, 0, 85, 43, 34, 2, 30, 0, "small riot, 0, 2", 0, [0, 0, 3]],
+	[7, 7, 5, 4, 0, 86, 40, 36, 1, 30, 0, "small riot, 0, 3", 1, [0, 0, 2]],
+	[8, 7, 5, 4, 0, 57, 37, 36, 10, 40, 0, "small riot, 0, 4", 0, [3, 0, 1]],
+	[9, 7, 9, 4, 0, 60, 20, 38, 9, 40, 0, "small riot, 0, 5", 0, [2, 0, 0]],
+	[10, 7, 9, 5, 10, 63, 2, 40, 8, 40, 0, "small riot, 0, 6", 0, [1, 0, 0]],
+	[11, 7, 12, 5, 11, 64, 0, 41, 7, 40, 0, "small riot, 0, 7", 0, [0, 0, 0]],
+	[12, 11, 14, 5, "-", 67, 0, 42, 6, 40, 1, "-", 0, [0, 0, 0]],
+	[13, 14, 0, 5, "-", 69, 10, 42, 5, 40, 0, "-", 0, [0, 0, 0]],
+	[14, 0, 8, 5, "-", 84, 7, 43, 4, 40, 0, "-", 0, [0, 0, 0]],
+	[15, 2, 0, 5, "-", 86, 16, 43, 3, 40, 0, "-", 0, [0, 0, 0]],
+	[16, 14, 0, 5, "-", 88, 25, 45, 2, 40, 0, "-", 0, [0, 0, 0]],
+]
+
+const D_LOG := [
+	"Day 2: Administrator Vex made 10 progress on Foundry Quota",
+	"Day 2: Strategos Korrath made 8 progress on Hydroponics Harvest",
+	"Day 2: THREAT: A small riot is forming. It strikes in 3 days.",
+	"Day 2: Asteroid mining yields extra minerals!",
+	"Day 3: Administrator Vex made 11 progress on Foundry Quota",
+	"Day 3: Task 'Foundry Quota' completed! +12 Materials.",
+	"Day 3: Strategos Korrath made 11 progress on Hydroponics Harvest",
+	"Day 3: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+	"Day 3: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 4: Administrator Vex made 11 progress on Foundry Quota",
+	"Day 4: Strategos Korrath made 7 progress on Hydroponics Harvest",
+	"Day 4: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 4: Asteroid mining yields extra minerals!",
+	"Day 5: Administrator Vex made 11 progress on Foundry Quota",
+	"Day 5: Task 'Foundry Quota' completed! +12 Materials.",
+	"Day 5: Strategos Korrath made 9 progress on Hydroponics Harvest",
+	"Day 5: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+	"Day 5: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 5: The small riot has broken out.",
+	"Day 5: The riot froze work. Paying tasks will not advance tomorrow.",
+	"Day 6: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 6: The riot injured Courtier Illyana, who cannot be assigned for 3 days.",
+	"Day 7: Administrator Vex made 7 progress on Foundry Quota",
+	"Day 7: Strategos Korrath made 5 progress on Hydroponics Harvest",
+	"Day 7: The riot froze work. Paying tasks will not advance tomorrow.",
+	"Day 8: The riot injured Administrator Vex, who cannot be assigned for 3 days.",
+	"Day 8: Imperial tribute of 30 Materials paid.",
+	"Day 9: Strategos Korrath made 4 progress on Hydroponics Harvest",
+	"Day 9: The riot destroyed 14 Biologics.",
+	"Day 10: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 10: Task 'Test Action: Administrative Audit' completed!",
+	"Day 10: Strategos Korrath made 10 progress on Put Down the Riot",
+	"Day 10: The riot destroyed 16 Biologics.",
+	"Day 11: Courtier Illyana made 3 progress on Hydroponics Harvest",
+	"Day 11: Strategos Korrath made 1 progress on Put Down the Riot",
+	"Day 11: The riot destroyed 0 Biologics.",
+	"Day 12: Administrator Vex made 4 progress on Foundry Quota",
+	"Day 12: Courtier Illyana made 2 progress on Hydroponics Harvest",
+	"Day 12: Strategos Korrath made 4 progress on Put Down the Riot",
+	"Day 12: Task 'Put Down the Riot' completed!",
+	"Day 12: The small riot was put down after 7 days.",
+	"Day 12: The city went hungry. It needed 4 Biologics and had 1.",
+	"Day 13: Administrator Vex made 3 progress on Foundry Quota",
+	"Day 13: Courtier Illyana made 2 progress on Hydroponics Harvest",
+	"Day 13: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+	"Day 14: Administrator Vex made 12 progress on Foundry Quota",
+	"Day 14: Task 'Foundry Quota' completed! +12 Materials.",
+	"Day 14: Strategos Korrath made 7 progress on Hydroponics Harvest",
+	"Day 14: Courtier Illyana made 1 progress on Hydroponics Harvest",
+	"Day 15: Administrator Vex made 2 progress on Foundry Quota",
+	"Day 15: Strategos Korrath made 12 progress on Hydroponics Harvest",
+	"Day 15: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+	"Day 15: Merchant convoy arrives with trade opportunities.",
+	"Day 16: Administrator Vex made 12 progress on Foundry Quota",
+	"Day 16: Strategos Korrath made 12 progress on Hydroponics Harvest",
+	"Day 16: Courtier Illyana made 3 progress on Hydroponics Harvest",
+	"Day 16: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+]
+
 const MISSED_DAY_2 := "Day 2: WARNING: Failed to pay Imperial tribute! Consequences incoming..."
 const PAID_DAY_2 := "Day 2: Imperial tribute of 30 Materials paid."
 const HUNGRY_DAY_2 := "Day 2: The city went hungry. It needed 4 Biologics and had %d."
@@ -282,8 +388,10 @@ const FAMINE_DAY_2 := "Day 2: FAMINE: The city has starved."
 const CONVOY_DAY_2 := "Day 2: Merchant convoy arrives with trade opportunities."
 const RAID_DAY_3 := "Day 3: The small outland bandit raid struck and took 15 Materials."
 
-## The seed that makes a small bandit raid on the first day of a test state.
+## The seeds that make these threats on the first day of a test state.
+const SMALL_GANG_SEED := 63
 const SMALL_BANDIT_SEED := 85
+const SMALL_RIOT_SEED := 18
 ## The seeds from 1 to 100 with which a threat forms on a first day with a full
 ## meal and no task rolls.
 const FORMING_SEEDS := [2, 18, 24, 26, 63, 77, 85]
@@ -810,9 +918,14 @@ func _check_tick_draws(label: String, rng: RandomNumberGenerator, rows: Array) -
 		actual.append(rng.randi_range(1, 3))
 		actual.append(rng.randi_range(1, 2))
 		actual.append(rng.randi_range(0, 2))
-		var threat: Array = row[3]
-		for i in threat.size():
-			actual.append(rng.randf())
+		var threat := []
+		for draw: Variant in row[3]:
+			if draw is Array:
+				threat.append(draw[0])
+				actual.append(rng.randi_range(0, draw[1]))
+			else:
+				threat.append(draw)
+				actual.append(rng.randf())
 		var event: Array = row[4]
 		if not event.is_empty():
 			actual.append(rng.randf())
@@ -832,8 +945,9 @@ func _check_tick_draws(label: String, rng: RandomNumberGenerator, rows: Array) -
 ## Ticks once per row of `states`, comparing every column after each tick.
 ## `assignments` maps a tick to the [subordinate, task] pairs assigned after it.
 ## The game must be over, with this cause, from tick `over_from` on, or never if
-## that is 0.
-func _check_ticks(label: String, state: GameState, task_ids: Array[String], states: Array, assignments: Dictionary, over_from: int = 0, cause: GameState.GameOverCause = NONE) -> String:
+## that is 0. `after_tick` is called with the tick and the state before those
+## assignments, and returns "" or a message.
+func _check_ticks(label: String, state: GameState, task_ids: Array[String], states: Array, assignments: Dictionary, over_from: int = 0, cause: GameState.GameOverCause = NONE, after_tick: Callable = Callable()) -> String:
 	# Completed tasks leave `tasks`, so keep hold of them from the start.
 	var by_id := {}
 	for task in state.tasks + state.completed_tasks:
@@ -868,6 +982,10 @@ func _check_ticks(label: String, state: GameState, task_ids: Array[String], stat
 				state.game_over_cause(), cause if over_from > 0 and tick >= over_from else NONE)
 		if cause_error != "":
 			return cause_error
+		if after_tick.is_valid():
+			var extra_error: String = after_tick.call(tick, state)
+			if extra_error != "":
+				return extra_error
 		var refused := _assign_all("%s after tick %d" % [label, tick], state, assignments.get(tick, []))
 		if refused != "":
 			return refused
@@ -1006,6 +1124,61 @@ func test_t13_scenario_c() -> String:
 	if error != "":
 		return error
 	return _check_end("T13 after ten more ticks,", state, C_LOG, ["tally"], by_hand)
+
+
+func test_t29_scenario_d() -> String:
+	var by_hand := _rng(286)
+	var error := _check_construction_draws("T29", by_hand, D_CONSTRUCTION_DRAWS)
+	if error == "":
+		error = _check_tick_draws("T29", by_hand, D_DRAWS)
+	if error != "":
+		return error
+
+	var state := GameState.new(_rng(286))
+	error = _assign_all("T29 at the start", state, [["vex", "quota"], ["korrath", "harvest"]])
+	if error == "":
+		error = _check_ticks("T29", state, D_TASKS, D_STATES, {
+			1: [["illyana", "audit"]],
+			2: [["vex", "quota"], ["korrath", "harvest"]],
+			4: [["vex", "quota"], ["korrath", "harvest"]],
+			8: [["korrath", "response"], ["illyana", "audit"]],
+			9: [["illyana", "harvest"]],
+			10: [["vex", "quota"]],
+			11: [["korrath", "harvest"]],
+			12: [["korrath", "harvest"], ["illyana", "harvest"]],
+			13: [["vex", "quota"]],
+			14: [["korrath", "harvest"], ["illyana", "harvest"]],
+		}, 0, NONE, _check_d_workers)
+	if error == "":
+		error = _check_end("T29", state, D_LOG, ["audit"], by_hand)
+	if error != "":
+		return error
+	return _expect("T29 tasks at the end", _workers(state), [["quota", ["vex"]], ["harvest", []]])
+
+
+## Who is on each task while someone is injured and after korrath has moved to the
+## response task, and that the audit refuses illyana while injured.
+func _check_d_workers(tick: int, state: GameState) -> String:
+	var workers := {
+		5: [["quota", ["vex"]], ["harvest", ["korrath"]], ["audit", []], ["response", []]],
+		6: [["quota", ["vex"]], ["harvest", ["korrath"]], ["audit", []], ["response", []]],
+		7: [["quota", []], ["harvest", ["korrath"]], ["audit", []], ["response", []]],
+		9: [["quota", []], ["harvest", []], ["response", ["korrath"]]],
+	}
+	if not workers.has(tick):
+		return ""
+	var label := "T29 tick %d, " % tick
+	var error := _expect_all([
+		[label + "workers", _workers(state), workers[tick]],
+		[label + "illyana's current_task", state.subordinates[2].current_task, ""],
+	])
+	if error != "" or tick == 9:
+		return error
+	var before := _snapshot(state)
+	return _expect_all([
+		[label + "illyana to audit", state.assign_subordinate_to_task("illyana", "audit"), false],
+		[label + "state after the refusal", _snapshot(state), before],
+	])
 
 
 ## Ticks ten times after the end of the game. Every column stays as in `row`.
@@ -1368,3 +1541,230 @@ func test_t23_a_famine_for_any_roll() -> String:
 		if error != "":
 			return error
 	return ""
+
+
+# Threats that strike, stay open or are stopped in time.
+
+## A test state on day 2, with the threat that forms with this seed and an empty
+## log. Nobody is assigned.
+func _state_with_threat(threat_seed: int, with_second: bool = false) -> GameState:
+	var state := _state()
+	if with_second:
+		state.subordinates.append(_second())
+	state.rng.seed = threat_seed
+	state.advance_tick()
+	state.events_log.clear()
+	return state
+
+
+func _set_resources(state: GameState, materials: int, biologics: int, minerals: int) -> void:
+	state.resources.materials = materials
+	state.resources.biologics = biologics
+	state.resources.minerals = minerals
+
+
+func test_t26_a_response_task_on_the_strike_day() -> String:
+	var progress_line := "Day 3: Test Administrator made 4 progress on Stop the Bandit Raid"
+	# [progress at the start, progress after, resources, days until due, amount,
+	# cause, log, draws as in the DRAWS tables, next draw]
+	for case: Array in [
+		[8, 12, [0, 28, 21], 10, 40, NONE, [
+			progress_line,
+			"Day 3: Task 'Stop the Bandit Raid' completed!",
+			"Day 3: The small outland bandit raid was averted.",
+			"Day 3: Imperial tribute of 30 Materials paid.",
+			"Day 3: Merchant convoy arrives with trade opportunities.",
+		], [[6], [4], [3, 2, 1], [0.5230], [0.0729, 1]], 838],
+		[7, 11, [15, 28, 21], 0, 30, TRIBUTE, [
+			progress_line,
+			RAID_DAY_3,
+			"Day 3: WARNING: Failed to pay Imperial tribute! Consequences incoming...",
+		], [[6], [4], [3, 2, 1], [], []], 640],
+	]:
+		var label := "T26 progress %d, " % case[0]
+		var by_hand := _rng(2187)
+		var error := _check_tick_draws(label, by_hand, [case[7]])
+		if error != "":
+			return error
+
+		var state := _state_with_threat(SMALL_BANDIT_SEED)
+		_set_resources(state, 27, 30, 20)
+		state.tribute.days_until_due = 1
+		state.threat.days_left = 1
+		var response := _response_task(state)
+		response.progress = case[0]
+		error = _assign_all(label, state, [["agent", "response"]])
+		if error != "":
+			return error
+		state.rng.seed = 2187
+		state.advance_tick()
+		error = _expect_all([
+			[label + "log", Array(state.events_log), case[6]],
+			[label + "required", response.required_progress, 12],
+			[label + "progress after", response.progress, case[1]],
+			[label + "resources", _amounts(state), case[2]],
+			[label + "days until due", state.tribute.days_until_due, case[3]],
+			[label + "amount", state.tribute.amount, case[4]],
+			[label + "cause", state.game_over_cause(), case[5]],
+			[label + "threat", _threat_text(state), "-"],
+			[label + "tasks", _task_ids(state.tasks), []],
+			[label + "completed_tasks", _task_ids(state.completed_tasks), []],
+			[label + "current_task", _current_tasks(state), [""]],
+			[label + "rng.state", state.rng.state, by_hand.state],
+			[label + "next draw", state.rng.randi_range(1, 1000), case[8]],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t27_lost_food_is_missed_the_next_day() -> String:
+	# [name, threat seed, Biologics, seed, resources after day 3, threat after day 3,
+	# resources after day 4, threat after day 4, frozen_days after day 4, log of
+	# day 3, log of day 4, next draw]
+	for case: Array in [
+		["gang raid", SMALL_GANG_SEED, 17, 11, [52, 0, 20], "-", [55, 0, 22], "small riot, 3, 0", 0, [
+			"Day 3: The small underhive gang raid struck and took 14 Biologics.",
+		], [
+			"Day 4: The city went hungry. It needed 4 Biologics and had 1.",
+			"Day 4: THREAT: A small riot is forming. It strikes in 3 days.",
+		], 49],
+		["riot", SMALL_RIOT_SEED, 8, 15, [51, 0, 20], "small riot, 0, 1", [53, 0, 21], "small riot, 0, 2", 1, [
+			"Day 3: The small riot has broken out.",
+			"Day 3: The riot destroyed 5 Biologics.",
+		], [
+			"Day 4: The city went hungry. It needed 4 Biologics and had 1.",
+			"Day 4: The riot froze work. Paying tasks will not advance tomorrow.",
+		], 145],
+	]:
+		var label := "T27 %s, " % case[0]
+		var state := _state_with_threat(case[1])
+		_set_resources(state, 50, case[2], 20)
+		state.threat.days_left = 1
+		state.rng.seed = case[3]
+		state.advance_tick()
+		var error := _expect_all([
+			[label + "day 3 log", Array(state.events_log), case[9]],
+			[label + "day 3 resources", _amounts(state), case[4]],
+			[label + "day 3 hungry_days", state.population.hungry_days, 0],
+			[label + "day 3 threat", _threat_text(state), case[5]],
+		])
+		if error != "":
+			return error
+		state.advance_tick()
+		error = _expect_all([
+			[label + "whole log", Array(state.events_log), case[9] + case[10]],
+			[label + "day 4 resources", _amounts(state), case[6]],
+			[label + "day 4 hungry_days", state.population.hungry_days, 1],
+			[label + "day 4 threat", _threat_text(state), case[7]],
+			[label + "day 4 frozen_days", state.frozen_days, case[8]],
+			[label + "next draw", state.rng.randi_range(1, 1000), case[11]],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+## The common end of both cases of T28: ten more ticks, then a new game with the
+## same generator.
+func _check_over_then_new_game(label: String, first: GameState, resources: Array, next_draw: int) -> String:
+	var threat := _threat_text(first)
+	var cause := first.game_over_cause()
+	var error := _check_nothing_changes(label, first, 10)
+	if error != "":
+		return error
+
+	var second := GameState.new(first.rng)
+	error = _check_new_game(label + ", second game's", second)
+	if error != "":
+		return error
+	second.advance_tick()
+	return _expect_all([
+		[label + ", second game's log", Array(second.events_log), []],
+		[label + ", second game's threat", _threat_text(second), "-"],
+		[label + ", second game's resources", _amounts(second), resources],
+		[label + ", second game's next draw", second.rng.randi_range(1, 1000), next_draw],
+		[label + ", first game's day", first.day, 3],
+		[label + ", first game is still over", first.game_over_cause(), cause],
+		[label + ", first game's threat", _threat_text(first), threat],
+	])
+
+
+func test_t28_famine_with_a_raid_due() -> String:
+	var state := _forge_and_farm_after_tick(5, 2)
+	if state == null:
+		return "T28 famine: an assignment was refused"
+	state.add_task("later", "Later", LOGISTICS, 10)
+	var error := _assign_all("T28 famine", state, [["agent", "later"], ["second", "response"]])
+	if error != "":
+		return error
+	error = _expect_all([
+		["T28 famine, cause", state.game_over_cause(), FAMINE],
+		["T28 famine, day", state.day, 3],
+		["T28 famine, days until due", state.tribute.days_until_due, 0],
+		["T28 famine, amount", state.tribute.amount, 30],
+		["T28 famine, resources", _amounts(state), [45, 0, 21]],
+		["T28 famine, hungry_days", state.population.hungry_days, 3],
+		["T28 famine, threat", _threat_text(state), "small bandit, 1, 0"],
+		["T28 famine, frozen_days", state.frozen_days, 0],
+		["T28 famine, injured_days", _injured_days(state), [0, 0]],
+		["T28 famine, tasks", _progress_and_workers(state), [
+			["forge", 0, 1, []], ["farm", 0, 1, []],
+			["response", 0, 12, ["second"]], ["later", 0, 10, ["agent"]],
+		]],
+		["T28 famine, log lines", state.events_log.size(), 6],
+	])
+	if error != "":
+		return error
+	return _check_over_then_new_game("T28 famine", state, [53, 28, 21], 134)
+
+
+func test_t28_missed_tribute_during_a_riot() -> String:
+	var by_hand := _rng(1)
+	var error := _check_tick_draws("T28 tribute", by_hand, [[[6], [4], [1, 2, 1], [0.5098], []]])
+	if error != "":
+		return error
+
+	var state := _state_with_threat(SMALL_RIOT_SEED, true)
+	_set_resources(state, 20, 30, 20)
+	state.tribute.days_until_due = 1
+	state.threat.days_left = 0
+	state.threat.riot_days = 2
+	state.subordinates[1].injured_days = 3
+	error = _assign_all("T28 tribute", state, [["agent", "response"]])
+	if error != "":
+		return error
+	state.rng.seed = 1
+	state.advance_tick()
+	state.add_task("later", "Later", LOGISTICS, 10)
+	error = _expect_all([
+		["T28 tribute, log", Array(state.events_log), [
+			"Day 3: Test Administrator made 4 progress on Put Down the Riot",
+			"Day 3: The riot froze work. Paying tasks will not advance tomorrow.",
+			"Day 3: WARNING: Failed to pay Imperial tribute! Consequences incoming...",
+		]],
+		["T28 tribute, cause", state.game_over_cause(), TRIBUTE],
+		["T28 tribute, day", state.day, 3],
+		["T28 tribute, days until due", state.tribute.days_until_due, 0],
+		["T28 tribute, amount", state.tribute.amount, 30],
+		["T28 tribute, resources", _amounts(state), [21, 28, 21]],
+		["T28 tribute, hungry_days", state.population.hungry_days, 0],
+		["T28 tribute, threat", _threat_text(state), "small riot, 0, 3"],
+		["T28 tribute, frozen_days", state.frozen_days, 1],
+		["T28 tribute, injured_days", _injured_days(state), [0, 2]],
+		["T28 tribute, tasks", _progress_and_workers(state),
+				[["response", 4, 12, ["agent"]], ["later", 0, 10, []]]],
+		["T28 tribute, rng.state", state.rng.state, by_hand.state],
+	])
+	if error != "":
+		return error
+	return _check_over_then_new_game("T28 tribute", state, [53, 27, 22], 250)
+
+
+## The id, progress, required progress and workers of each active task.
+func _progress_and_workers(state: GameState) -> Array:
+	var rows := []
+	for task in state.tasks:
+		rows.append([task.id, task.progress, task.required_progress,
+				task.assigned_subordinates.duplicate()])
+	return rows
