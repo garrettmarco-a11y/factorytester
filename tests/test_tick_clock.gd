@@ -2,7 +2,6 @@ extends RefCounted
 ## Tests T1 to T10 from hub/specs/main-screen.md, under "Clock" (rule M3).
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
-const NONE := TickClock.Speed.NONE
 const SLOW := TickClock.Speed.SLOW
 const NORMAL := TickClock.Speed.NORMAL
 const FAST := TickClock.Speed.FAST
@@ -41,25 +40,24 @@ func _first_error(errors: Array[String]) -> String:
 	return ""
 
 
-func test_t1_new_clock_is_paused_with_no_speed() -> String:
-	return _check_state("T1", TickClock.new(), NONE, false)
+func test_t1_new_clock_is_paused_at_slow() -> String:
+	return _check_state("T1", TickClock.new(), SLOW, false)
 
 
-func test_t2_toggle_without_speed_does_nothing() -> String:
+func test_t2_play_runs_at_slow() -> String:
 	var clock := TickClock.new()
 	clock.toggle()
 	return _first_error([
-		_check_state("T2 after toggle", clock, NONE, false),
-		_check_advance("T2", clock, [10.0], [false]),
-		_check_state("T2 after advance", clock, NONE, false),
+		_check_state("T2 after toggle", clock, SLOW, true),
+		_check_advance("T2", clock, [1.5, 0.5], [false, true]),
 	])
 
 
 func test_t3_choosing_a_speed_does_not_start_the_clock() -> String:
 	var clock := TickClock.new()
-	clock.set_speed(SLOW)
+	clock.set_speed(NORMAL)
 	return _first_error([
-		_check_state("T3", clock, SLOW, false),
+		_check_state("T3", clock, NORMAL, false),
 		_check_advance("T3", clock, [10.0], [false]),
 	])
 
@@ -112,13 +110,3 @@ func test_t10_stop_keeps_the_speed() -> String:
 	errors.append(_check_state("T10 after toggle", clock, FAST, true))
 	errors.append(_check_advance("T10 after toggle", clock, [0.25, 0.25], [false, true]))
 	return _first_error(errors)
-
-
-## Not in the spec: no control can do this. Order 19 sets the default.
-func test_choosing_none_while_running_pauses() -> String:
-	var clock := _running_clock(FAST)
-	clock.set_speed(NONE)
-	return _first_error([
-		_check_state("NONE while running", clock, NONE, false),
-		_check_advance("NONE while running", clock, [10.0], [false]),
-	])

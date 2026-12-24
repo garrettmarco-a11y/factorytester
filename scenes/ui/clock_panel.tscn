@@ -26,6 +26,7 @@ text = "Play"
 [node name="SlowButton" type="Button" parent="Automation/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
+disabled = true
 text = "Slow"
 
 [node name="NormalButton" type="Button" parent="Automation/Buttons"]
@@ -41,7 +42,7 @@ text = "Fast"
 [node name="SpeedLabel" type="Label" parent="Automation"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Speed: Paused"
+text = "Speed: Slow (paused)"
 horizontal_alignment = 1
 
 [node name="Manual" type="VBoxContainer" parent="."]

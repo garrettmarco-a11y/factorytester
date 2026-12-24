@@ -5,7 +5,7 @@ extends Control
 ## Spec: hub/specs/main-screen.md, rules M1, M3, M5, M9 (the messages) and M11
 
 var game: GameState
-var clock := TickClock.new()
+var clock: TickClock
 
 ## Every game uses this one. It is never reseeded.
 var _rng: RandomNumberGenerator
@@ -22,10 +22,11 @@ func _process(delta: float) -> void:
 		_tick()
 
 
-## Makes a new game with this generator and shows it.
+## Makes a new game with this generator and a new clock, and shows them.
 func start(rng: RandomNumberGenerator) -> void:
 	_rng = rng
 	game = GameState.new(_rng)
+	clock = TickClock.new()
 	_refresh()
 
 
@@ -87,7 +88,6 @@ func _on_clock_panel_new_game_pressed() -> void:
 
 ## Only Yes is connected: No, or closing the question, changes nothing.
 func _on_new_game_dialog_confirmed() -> void:
-	clock.stop()
 	start(_rng)
 
 

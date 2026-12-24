@@ -142,7 +142,7 @@ func test_t24_launch() -> String:
 		_expect("T24 day", _day(screen), "Day 1"),
 		_expect("T24 tribute", _tribute(screen), "Imperial Tribute Due: 7 days (30 Materials)"),
 		_expect("T24 clock controls", _clock_controls(screen),
-			["Play", "Speed: Paused", false, false, false]),
+			["Play", "Speed: Slow (paused)", true, false, false]),
 		_expect("T24 resources", _resources(screen),
 			["Materials: 50", "Biologics: 30", "Minerals: 20"]),
 		_expect("T24 subordinates", _entries(screen, "%SubordinatesTab"), NEW_SUBORDINATES),
@@ -157,42 +157,40 @@ func test_t24_launch() -> String:
 func test_t25_clock_table() -> String:
 	var screen := _new_screen()
 	var errors := []
+	var dialog: AcceptDialog = screen.get_node("%MessageDialog")
+	dialog.title = ""
+	dialog.dialog_text = ""
 
-	_press(screen, "%PlayPauseButton")
-	screen._process(10.0)
-	errors.append(_expect("T25 Play with no speed", [_day(screen), _clock_controls(screen)],
-		["Day 1", ["Play", "Speed: Paused", false, false, false]]))
-
-	_press(screen, "%TickButton")
-	errors.append(_expect("T25 Single Tick while paused", _day(screen), "Day 2"))
-
-	_press(screen, "%SlowButton")
-	screen._process(10.0)
-	errors.append(_expect("T25 Slow while paused", _day(screen), "Day 2"))
-
-	_press(screen, "%PlayPauseButton")
-	errors.append(_expect("T25 controls after Play", _clock_controls(screen),
-		["Pause", "Speed: Slow", true, false, false]))
-	screen._process(1.5)
-	errors.append(_expect("T25 Play, 1.5 s", _day(screen), "Day 2"))
-
-	_press(screen, "%TickButton")
-	errors.append(_expect("T25 Single Tick while running", _day(screen), "Day 3"))
-	screen._process(0.5)
-	errors.append(_expect("T25 the wait was not restarted by Single Tick", _day(screen), "Day 4"))
-
-	screen._process(1.5)
-	_press(screen, "%FastButton")
-	screen._process(0.25)
-	errors.append(_expect("T25 Fast restarts the wait", [_day(screen), _clock_controls(screen)],
-		["Day 4", ["Pause", "Speed: Fast", false, false, true]]))
-	screen._process(0.25)
-	errors.append(_expect("T25 a full wait on Fast", _day(screen), "Day 5"))
-
-	_press(screen, "%PlayPauseButton")
-	screen._process(10.0)
-	errors.append(_expect("T25 Pause", [_day(screen), _clock_controls(screen)],
-		["Day 5", ["Play", "Speed: Paused", false, false, false]]))
+	var slow_paused := ["Play", "Speed: Slow (paused)", true, false, false]
+	var slow_running := ["Pause", "Speed: Slow", true, false, false]
+	var normal_paused := ["Play", "Speed: Normal (paused)", false, true, false]
+	var normal_running := ["Pause", "Speed: Normal", false, true, false]
+	var fast_paused := ["Play", "Speed: Fast (paused)", false, false, true]
+	var fast_running := ["Pause", "Speed: Fast", false, false, true]
+	# Each row: name, what is done in order (a button to press, or seconds to
+	# pass), the day after it, and the clock controls after it.
+	var rows := [
+		["paused at launch", [10.0], "Day 1", slow_paused],
+		["Single Tick while paused", ["%TickButton"], "Day 2", slow_paused],
+		["Play, 1.5 s", ["%PlayPauseButton", 1.5], "Day 2", slow_running],
+		["Single Tick while running", ["%TickButton"], "Day 3", slow_running],
+		["the wait was not restarted by Single Tick", [0.5], "Day 4", slow_running],
+		["Fast restarts the wait", [1.5, "%FastButton", 0.25], "Day 4", fast_running],
+		["a full wait on Fast", [0.25], "Day 5", fast_running],
+		["Pause", ["%PlayPauseButton", 10.0], "Day 5", fast_paused],
+		["Normal while paused", ["%NormalButton", 10.0], "Day 5", normal_paused],
+		["Play at Normal, 0.5 s", ["%PlayPauseButton", 0.5], "Day 5", normal_running],
+		["a full wait on Normal", [0.5], "Day 6", normal_running],
+	]
+	for row in rows:
+		for action in row[1]:
+			if action is String:
+				_press(screen, action)
+			else:
+				screen._process(action)
+		errors.append(_expect("T25 " + row[0],
+			[_day(screen), _clock_controls(screen), dialog.title, dialog.dialog_text],
+			[row[2], row[3], "", ""]))
 
 	screen.free()
 	return _first_error(errors)
@@ -237,15 +235,18 @@ func test_t26_new_game() -> String:
 			subordinates.map(func(entry: Array) -> String: return entry[0]),
 			["Administrator Vex", "Strategos Korrath", "Courtier Illyana"]),
 		_expect("T26 Yes, clock controls", _clock_controls(screen),
-			["Play", "Speed: Paused", false, false, false]),
+			["Play", "Speed: Slow (paused)", true, false, false]),
 		_expect("T26 Yes, open tab", tabs.current_tab, TASKS_TAB_INDEX),
 	])
 	screen._process(10.0)
 	errors.append(_expect("T26 the clock stopped", _day(screen), "Day 1"))
 
 	_press(screen, "%PlayPauseButton")
+	screen._process(1.5)
+	errors.append(_expect("T26 the new game runs at Slow", [_day(screen), _clock_controls(screen)],
+		["Day 1", ["Pause", "Speed: Slow", true, false, false]]))
 	screen._process(0.5)
-	errors.append(_expect("T26 the speed was kept", _day(screen), "Day 2"))
+	errors.append(_expect("T26 a full wait on Slow", _day(screen), "Day 2"))
 	screen.free()
 	return _first_error(errors)
 
@@ -255,7 +256,6 @@ func test_t26_new_game_and_the_wait() -> String:
 	var screen := _new_screen()
 	var errors := []
 	var dialog: ConfirmationDialog = screen.get_node("%NewGameDialog")
-	_press(screen, "%SlowButton")
 	_press(screen, "%PlayPauseButton")
 	screen._process(1.5)
 	_press(screen, "%NewGameButton")
@@ -360,7 +360,6 @@ func test_t28_walkthrough() -> String:
 	_choose(screen, "%SubordinateBox", ILLYANA_INDEX)
 	_choose(screen, "%TaskBox", AUDIT_INDEX)
 	errors.append(_expect("T28 assign", _assign(screen), ASSIGNED))
-	_press(screen, "%SlowButton")
 	_press(screen, "%PlayPauseButton")
 
 	var rows := [
