@@ -3,7 +3,7 @@ extends Control
 ## calls on the simulation, and shows the result. It holds no rules of the game.
 ## The signals of the panels and dialogs are connected in scenes/main.tscn.
 ## Spec: hub/specs/main-screen.md, rules M1, M3, M5, M9 (the messages), M11 and
-## M13 to M15
+## M13 to M16
 
 ## What the game-over message says, for each way to lose.
 const GAME_OVER_TEXTS := {
@@ -104,6 +104,17 @@ func _display_name(id: String, choices: Array) -> String:
 	return id
 
 
+## Why the simulation refused this subordinate. Only call it after a refusal: the
+## injury chooses the words, and never whether an assignment is allowed.
+func _refusal_text(subordinate_id: String) -> String:
+	for subordinate in game.subordinates:
+		if subordinate.id == subordinate_id and subordinate.injured_days > 0:
+			var unit := "day" if subordinate.injured_days == 1 else "days"
+			return "%s is injured and cannot be assigned for %d %s" % [
+				subordinate.name, subordinate.injured_days, unit]
+	return "Could not assign subordinate to task"
+
+
 # After game over the presses below are ignored, except New Game.
 
 func _on_clock_panel_play_pause_pressed() -> void:
@@ -146,4 +157,4 @@ func _on_tasks_tab_assign_requested(subordinate_id: String, task_id: String) -> 
 		_add_message("Assignment", "%s assigned to %s" % [
 			_display_name(subordinate_id, game.subordinates), _display_name(task_id, game.tasks)])
 	else:
-		_add_message("Assignment Failed", "Could not assign subordinate to task")
+		_add_message("Assignment Failed", _refusal_text(subordinate_id))
