@@ -4,7 +4,6 @@ extends RefCounted
 
 const PANEL := preload("res://scenes/ui/clock_panel.tscn")
 
-const NONE := TickClock.Speed.NONE
 const SLOW := TickClock.Speed.SLOW
 const NORMAL := TickClock.Speed.NORMAL
 const FAST := TickClock.Speed.FAST
@@ -12,41 +11,58 @@ const FAST := TickClock.Speed.FAST
 const SPEED_BUTTONS: Array[String] = ["%SlowButton", "%NormalButton", "%FastButton"]
 const OTHER_BUTTONS: Array[String] = ["%PlayPauseButton", "%TickButton", "%NewGameButton"]
 
-## The rows of T12: name, chosen speed, how often toggle() is called, Play/Pause
-## text, speed label, and the disabled speed button ("" for none).
+const ALL_BUT_NEW_GAME: Array[String] = [
+	"%PlayPauseButton", "%SlowButton", "%NormalButton", "%FastButton", "%TickButton"]
+
+## The rows of T12: name, speed to choose (null to leave a new clock alone), how
+## often toggle() is called, game over, Play/Pause text, speed label, and the
+## disabled buttons.
 const T12_ROWS := [
-	["new", NONE, 0, "Play", "Speed: Paused", ""],
-	["Slow, paused", SLOW, 0, "Play", "Speed: Paused", ""],
-	["Slow, running", SLOW, 1, "Pause", "Speed: Slow", "%SlowButton"],
-	["Normal, running", NORMAL, 1, "Pause", "Speed: Normal", "%NormalButton"],
-	["Fast, running", FAST, 1, "Pause", "Speed: Fast", "%FastButton"],
-	["Fast, then paused", FAST, 2, "Play", "Speed: Paused", ""],
+	["new", null, 0, false, "Play", "Speed: Slow (paused)", ["%SlowButton"]],
+	["Normal, paused", NORMAL, 0, false, "Play", "Speed: Normal (paused)", ["%NormalButton"]],
+	["Fast, paused", FAST, 0, false, "Play", "Speed: Fast (paused)", ["%FastButton"]],
+	["Slow, running", SLOW, 1, false, "Pause", "Speed: Slow", ["%SlowButton"]],
+	["Normal, running", NORMAL, 1, false, "Pause", "Speed: Normal", ["%NormalButton"]],
+	["Fast, running", FAST, 1, false, "Pause", "Speed: Fast", ["%FastButton"]],
+	["Fast, run and then paused", FAST, 2, false, "Play", "Speed: Fast (paused)", ["%FastButton"]],
+	["new, over", null, 0, true, "Play", "Speed: Slow (paused)", ALL_BUT_NEW_GAME],
+	["Fast, paused, over", FAST, 0, true, "Play", "Speed: Fast (paused)", ALL_BUT_NEW_GAME],
 ]
+
+
+func _row_clock(row: Array) -> TickClock:
+	var clock := TickClock.new()
+	if row[1] != null:
+		clock.set_speed(row[1])
+	for i in row[2]:
+		clock.toggle()
+	return clock
 
 
 ## Refreshes the panel with a clock in the state of this T12 row, and checks what
 ## it shows and that the clock is unchanged. Returns "" or a message.
 func _check_row(panel: Control, row: Array) -> String:
-	var clock := TickClock.new()
-	if row[1] != NONE:
-		clock.set_speed(row[1])
-	for i in row[2]:
-		clock.toggle()
+	var clock := _row_clock(row)
+	var speed := clock.speed
 	var running := clock.running
-	panel.refresh(clock)
+	panel.refresh(clock, row[3])
+	if clock.speed != speed or clock.running != running:
+		return "T12 (%s): refresh changed the clock" % row[0]
+	return _check_shown(panel, row)
 
+
+## Checks that the panel shows this T12 row. Returns "" or a message.
+func _check_shown(panel: Control, row: Array) -> String:
 	var label := "T12 (%s)" % row[0]
-	if clock.speed != row[1] or clock.running != running:
-		return "%s: refresh changed the clock" % label
 	var play_text: String = panel.get_node("%PlayPauseButton").text
-	if play_text != row[3]:
-		return "%s: Play/Pause expected '%s', got '%s'" % [label, row[3], play_text]
+	if play_text != row[4]:
+		return "%s: Play/Pause expected '%s', got '%s'" % [label, row[4], play_text]
 	var speed_text: String = panel.get_node("%SpeedLabel").text
-	if speed_text != row[4]:
-		return "%s: speed label expected '%s', got '%s'" % [label, row[4], speed_text]
+	if speed_text != row[5]:
+		return "%s: speed label expected '%s', got '%s'" % [label, row[5], speed_text]
 	for path in SPEED_BUTTONS + OTHER_BUTTONS:
 		var disabled: bool = panel.get_node(path).disabled
-		if disabled != (path == row[5]):
+		if disabled != (path in row[6]):
 			return "%s: %s has disabled %s" % [label, path, disabled]
 	return ""
 
@@ -74,6 +90,22 @@ func test_t12_one_panel_through_all_states() -> String:
 				error = _check_row(panel, after)
 				if error != "":
 					error += " (after '%s')" % before[0]
+	panel.free()
+	return error
+
+
+## Leaving out the argument is the same as false, also after a game that was over.
+func test_t12_game_over_is_false_by_default() -> String:
+	var panel: Control = PANEL.instantiate()
+	var error := ""
+	for row in T12_ROWS:
+		if row[3] or error != "":
+			continue
+		panel.refresh(TickClock.new(), true)
+		panel.refresh(_row_clock(row))
+		error = _check_shown(panel, row)
+		if error != "":
+			error += " (without the argument)"
 	panel.free()
 	return error
 

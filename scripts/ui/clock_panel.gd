@@ -17,16 +17,20 @@ const SPEED_BUTTONS := {
 
 
 ## Shows the state of this clock. The clock is only read, and not kept.
-func refresh(clock: TickClock) -> void:
-	var speed_name := "Paused"
+## After game over only New Game can be pressed.
+func refresh(clock: TickClock, game_over: bool = false) -> void:
+	var speed_name := ""
 	for speed in SPEED_BUTTONS:
 		var button: Button = get_node(SPEED_BUTTONS[speed])
-		var active: bool = clock.running and clock.speed == speed
-		button.disabled = active
-		if active:
+		var chosen: bool = clock.speed == speed
+		button.disabled = chosen or game_over
+		if chosen:
 			speed_name = button.text
-	get_node("%PlayPauseButton").text = "Pause" if clock.running else "Play"
-	get_node("%SpeedLabel").text = "Speed: " + speed_name
+	var play_pause: Button = get_node("%PlayPauseButton")
+	play_pause.text = "Pause" if clock.running else "Play"
+	play_pause.disabled = game_over
+	get_node("%TickButton").disabled = game_over
+	get_node("%SpeedLabel").text = "Speed: " + speed_name + ("" if clock.running else " (paused)")
 
 
 func _on_play_pause_button_pressed() -> void:
