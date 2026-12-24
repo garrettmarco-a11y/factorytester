@@ -42,6 +42,21 @@ is kept only as a record of where it came from.
 - **No win condition yet.** The measure of a game is the day it ended.
 - **Balance numbers live in one script** as named constants, so the owner can tune them after playing. The starting values came from simulation: doing nothing ends in famine about Day 16, and simple sensible play lasts about 120 days.
 
+## Stage C
+
+Decided by the owner on 2026-12-24.
+
+- **Threats count down.** A riot or raid forms, is announced with its kind, size and days until it strikes, and is stopped by finishing a Security task before then. Response comes first; prevention such as patrols comes later.
+- **One threat at a time, to start.** Later: one of each type at once, then several of the same type.
+- **Raids strike once and leave.** To start there are two: an underhive gang inside the city takes Biologics, and outland bandits take Materials.
+- **Riots last until put down.** Each day a riot lasts it destroys food, freezes work or injures a subordinate, chosen at random for now. Bigger riots hurt more, and so do longer ones.
+- **Riots follow hunger.** A threat is three times as likely to form on a hungry day, and is then more likely to be a riot.
+- **Injury is temporary.** An injured subordinate cannot be assigned for 3 days and suffers no lasting harm.
+- **Several subordinates may share a response task,** as with paying tasks.
+- **Averting a threat is its own reward.** It grants nothing else.
+- **The food riots and equipment malfunction random events are retired.** Threats replace them. The asteroid find, the merchant convoy and the heretic cell stay.
+- **The numbers** (chances, warning days, progress needed, losses, injury days) are in `hub/roadmap.md` under Stage C and live in `scripts/sim/balance.gd`. They came from simulation: ignoring every threat ends in famine about Day 40; sending the best Security subordinate lasts about as long as Stage B does.
+
 ## Not yet decided
 
 - The long-term food and resource economy, including production and consumption rates.
