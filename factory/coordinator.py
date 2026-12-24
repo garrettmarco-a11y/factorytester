@@ -124,19 +124,38 @@ class Coordinator:
     def _pause_file(self):
         return None if self.path == ":memory:" else os.path.join(os.path.dirname(os.path.abspath(self.path)), "PAUSE")
 
-    def paused(self):
-        """While paused, workers finish what they hold and claim nothing new."""
-        f = self._pause_file()
-        return getattr(self, "_paused", False) if f is None else os.path.exists(f)
-
-    def set_paused(self, value):
+    def pause_mode(self):
+        """"" when running; "all" when no worker may claim; "ai" when only the integrator may,
+        so that work which has already passed review still gets merged."""
         f = self._pause_file()
         if f is None:
-            self._paused = bool(value)
-        elif value:
-            open(f, "w").close()
+            return getattr(self, "_paused", "")
+        if not os.path.exists(f):
+            return ""
+        with open(f, encoding="utf-8") as fh:
+            return fh.read().strip() or "all"
+
+    def paused(self):
+        """While paused, workers finish what they hold and claim nothing new."""
+        return self.pause_mode() != ""
+
+    def set_paused(self, value):
+        """False to run, True to pause every worker, "ai" to pause all but the integrator."""
+        mode = "" if not value else ("ai" if value == "ai" else "all")
+        f = self._pause_file()
+        if f is None:
+            self._paused = mode
+        elif mode:
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write(mode)
         elif os.path.exists(f):
             os.remove(f)
+
+    def queued_for(self, role):
+        """Queued orders whose next stage belongs to this role."""
+        self._expire_leases()
+        return [dict(o) for o in self.db.execute("SELECT * FROM orders WHERE state='queued' ORDER BY id")
+                if PIPELINES[o["type"]][o["stage"]] == role]
 
     def waiting_roles(self, waited_seconds=120):
         """Roles that queued orders have been waiting on for a while, with how many orders each."""

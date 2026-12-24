@@ -135,16 +135,23 @@ class Factory:
     def running_orders(self):
         return [o for o in self.c.list() if o["state"] == "running"]
 
-    def stop(self):
-        """Let workers finish what they hold, then stop them. Ctrl+C here stops them at once."""
-        self.c.set_paused(True)
+    def stop(self, drain_seconds=600):
+        """Stop in an orderly way. AI workers claim nothing new and finish what they hold.
+        The integrator, which costs nothing, goes on merging work that has passed review,
+        for ten minutes at most. Ctrl+C here stops everything at once."""
+        self.c.set_paused("ai")
         try:
-            held = self.running_orders()
-            if held:
-                self.log("Stopping. Waiting for %d order%s in progress to finish: %s. Press Ctrl+C to stop now." % (
-                    len(held), "" if len(held) == 1 else "s", ", ".join(str(o["id"]) for o in held)))
-            while self.running_orders() and any(p.poll() is None for p in self.procs.values()):
+            held, to_merge = self.running_orders(), self.c.queued_for("integrator")
+            if held or to_merge:
+                self.log("Stopping. Finishing %d order%s in progress and merging %d that passed review. "
+                         "Press Ctrl+C to stop now." % (len(held), "" if len(held) == 1 else "s", len(to_merge)))
+            waited = 0
+            while (self.running_orders() or self.c.queued_for("integrator")) \
+                    and any(p.poll() is None for p in self.procs.values()) and waited < drain_seconds:
                 self.sleep(5)
+                waited += 5
+            if self.c.queued_for("integrator"):
+                self.log("Some reviewed work is still waiting to merge; the next run will merge it.")
         except KeyboardInterrupt:
             self.log("Stopping now. Orders in progress go back to the queue in about five minutes.")
         finally:
