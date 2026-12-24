@@ -3,12 +3,14 @@
 One window shows the state of the game and lets the player run the clock, assign
 subordinates to tasks and start again.
 
-Source: the `GDSAGui` class in `reference/grimdark_system_admin.py`. Each rule
-names the function it was read from. In this file a bare name such as
-`_set_speed` means `GDSAGui._set_speed`.
+**Authority.** The Godot game is the authority on its own behaviour. Most rules
+came from the `GDSAGui` class in `reference/grimdark_system_admin.py`, which is now
+only a record. Each of those names the function it was read from; a bare name such
+as `_set_speed` means `GDSAGui._set_speed`.
 
-`hub/decisions.md`, "Changes from the prototype", overrides `reference/`. Where
-this file follows it, it says **Changed** and names the entry:
+`hub/decisions.md` overrides the prototype. Where a rule follows "Changes from the
+prototype" there, it says **Changed** and names the entry. Where it follows "Stage B"
+there, it says **Stage B** and names the entry.
 
 | Entry in `hub/decisions.md` | Rules here |
 |---|---|
@@ -18,13 +20,19 @@ this file follows it, it says **Changed** and names the entry:
 | A failed tribute ends the game | M3, M4, M9, M13, M15 |
 | Low Materials alert | M14, M15 |
 | Grammar | M2 |
+| Stage B, "The population eats" and "Famine" | M2, M10, M13 |
+| Stage B, "Tasks pay out and repeat" | M8, M9, M10 |
+| Stage B, "Two paying tasks" and "The starting task list" | M8 |
+| Stage B, "Tribute climbs" | M2, M14 |
 
 Related specs:
 
 - `daily-tick.md`: what a tick does, a new `GameState`, the log as a list.
-- `tasks.md`: the starting tasks, and when an assignment is accepted or refused.
+- `tasks.md`: the starting tasks, payouts, several workers on one task, and when an
+  assignment is accepted or refused.
 - `subordinates.md`, `dice-pools.md`: needs, area names, and the text of a pool.
 - `resources.md`, `imperial-tribute.md`, `random-events.md`: the values shown.
+  `resources.md` also owns the population, the meal, famine and the `Balance` numbers.
   `imperial-tribute.md` also says when a tribute has failed and when Materials
   are low.
 
@@ -34,7 +42,8 @@ From top to bottom (`_create_widgets`):
 
 1. The heading `GRIMDARK SYSTEM ADMIN`. The window title is
    `Grimdark System Admin`. (`__init__`, `_create_widgets`)
-2. On the left, the status: the day and the tribute countdown.
+2. On the left, the status: the day, the tribute countdown, the population, what it
+   eats each day, and a warning while the city is going hungry.
 3. On the right, the controls: Play/Pause, Slow, Normal, Fast, the speed
    indicator, Single Tick and New Game.
 4. Four tabs, in this order: Resources, Subordinates, Tasks, Events Log.
@@ -44,16 +53,20 @@ The player can:
 
 - run, pause and change the speed of the clock, or advance one day by hand;
 - open any tab;
-- choose a subordinate and a task on the Tasks tab and assign one to the other;
+- choose a subordinate and a task on the Tasks tab and assign one to the other, and
+  put several subordinates on the same paying task, one at a time;
 - read the whole log, back to its first entry;
 - start a new game.
 
 At launch it is day 1, the clock is paused with Slow chosen, nothing is chosen in
 the assignment boxes, and the log is empty. Pressing Play runs the clock at Slow.
 
-Two things stop the clock by themselves, each with a message: Materials that are
-too low 3 days before a tribute (M14), and a tribute that was not paid, which
-ends the game (M13).
+Three things stop the clock by themselves, each with a message: Materials that are
+too low 3 days before a tribute (M14), a tribute that was not paid, and a famine.
+The last two end the game (M13).
+
+A hungry day does not stop the clock and has no message. It shows in the status and
+in the log. The screen gives no advice and no forecast.
 
 ## Rules
 
@@ -70,10 +83,13 @@ change the game: (`_advance_tick`, `_assign_task`, `_new_game`)
 
 - It never sets a field of the simulation, and never decides for itself whether
   an assignment is allowed or a task is complete.
-- It asks the simulation two questions, which change nothing:
-  `game.is_game_over()` and
+- It asks the simulation three questions, which change nothing:
+  `game.is_game_over()`, `game.game_over_cause()` and
   `game.tribute.is_low_materials_alert(game.resources)`. It never works out
-  either answer itself, for example from the days left or the Materials held.
+  an answer itself, for example from the days left, the Materials held or the number
+  of hungry days.
+- It shows how much the population eats by calling `game.population.food_needed()`,
+  which changes nothing either. It never calls `eat`.
 - `GameState` adds the starting tasks itself (`tasks.md`, K5), so the screen has
   no version of `_initialize_game_tasks`.
 - The main screen makes one `RandomNumberGenerator` at launch, calls
@@ -89,16 +105,39 @@ change the game: (`_advance_tick`, `_assign_task`, `_new_game`)
 | Day | `Day <day>` |
 | Tribute, more than 3 days left | `Imperial Tribute Due: <days> <unit> (<amount> Materials)` |
 | Tribute, 3 days or fewer left | `[!] Imperial Tribute Due: <days> <unit> (<amount> Materials)` |
+| Population | `Population: <size>` |
+| Food | `Food: <food> Biologics eaten each day` |
+| Hunger, while `hungry_days` is above 0 | `[!] Hungry Days in a Row: <count> of <limit>` |
+| Hunger, while `hungry_days` is 0 | empty |
+
+The lines are always in this order. The last three are **Stage B** ("The population
+eats" and "Famine"). In a new game they read `Population: 4,000`,
+`Food: 4 Biologics eaten each day` and an empty line.
 
 - `<days>` is `tribute.days_until_due` and `<amount>` is `tribute.amount`.
 - `[!] ` stands for the prototype's warning emoji.
 - `<unit>` is `day` when `<days>` is exactly 1, and `days` for every other number,
   including 0. **Changed** (Grammar): the prototype always writes `days`.
-- After a missed tribute the countdown stays at 0, so the line reads
-  `[!] Imperial Tribute Due: 0 days (30 Materials)` until a new game. **Changed**
-  (A failed tribute ends the game): the prototype never shows 0.
-- The mark depends only on the days left, not on whether there are enough
-  Materials.
+- After a payment the line shows the next tribute at once, for example
+  `Imperial Tribute Due: 10 days (40 Materials)`. **Stage B** (Tribute climbs)
+- After a missed tribute the countdown stays at 0 with the amount that was missed, so
+  for the first one the line reads `[!] Imperial Tribute Due: 0 days (30 Materials)`
+  until a new game. **Changed** (A failed tribute ends the game): the prototype never
+  shows 0.
+- After a famine it stays as the last day left it, for example
+  `Imperial Tribute Due: 4 days (40 Materials)`.
+- The mark on the tribute line depends only on the days left, not on whether there are
+  enough Materials.
+- `<size>` is `population.size` with a comma between thousands: `0`, `999`, `1,000`,
+  `4,000`, `1,234,567`. No other number on the screen gets commas.
+- `<food>` is `population.food_needed()`.
+- `<count>` is `population.hungry_days` and `<limit>` is `Balance.HUNGRY_DAYS_LIMIT`,
+  so the line reads `[!] Hungry Days in a Row: 1 of 3`, then `2 of 3`, and `3 of 3`
+  when the city has starved. A day with a full meal empties it.
+- The panel only shows these values. It does not compare the count with the limit, or
+  the Biologics held with the food needed.
+- The hunger line keeps its place while it is empty, so nothing below the status
+  moves when it appears or goes away.
 
 ### M3. The clock
 
@@ -207,6 +246,10 @@ Heading `YOUR SUBORDINATES`, then one entry per subordinate, in the order of
 
 ### M8. Tasks tab: the list
 
+A new game lists `Foundry Quota`, `Hydroponics Harvest` and
+`Test Action: Administrative Audit`, in that order. **Stage B** (The starting task
+list)
+
 Heading `ACTIVE TASKS`, then the assignment row (M9), then one entry per task in
 `game.tasks`, in that order, in a list that scrolls.
 (`_create_tasks_tab`, `_update_tasks`)
@@ -215,15 +258,24 @@ Heading `ACTIVE TASKS`, then the assignment row (M9), then one entry per task in
 |---|---|---|
 | 1 | `<task name> (<area name>)` | never |
 | 2 | A progress bar from 0 to 100 set to `completion_percentage`, and beside it `<progress>/<required_progress> (<percentage>%)` | never |
-| 3 | `Assigned to: <subordinate name>` | `assigned_subordinate` is `""` |
-| 4 | `Description: <description>` | `description` is `""` |
+| 3 | `Pays: <payout_amount> <resource name>` | the task does not pay: `payout_amount` is 0 |
+| 4 | `Assigned to: <name>`, or `Assigned to: <name>, <name>` and so on | `assigned_subordinates` is empty |
+| 5 | `Description: <description>` | `description` is `""` |
 
 - `<percentage>` always has one decimal: `0.0`, `8.3`, `80.0`.
 - The percentage is shown once. Turn off the bar's own number.
-- `assigned_subordinate` holds an id. Show the display name of the subordinate
-  with that id.
-- Completed tasks are not shown on this tab. A task leaves the list in the tick
-  that completes it, so the player never sees it at 100%.
+- Line 3 is **Stage B** (Tasks pay out and repeat). `<resource name>` is
+  `ResourceStockpile.type_name(payout_type)`, so the two paying tasks show
+  `Pays: 12 Materials` and `Pays: 12 Biologics`. It is shown whether or not anyone is
+  assigned. The audit has no such line.
+- `assigned_subordinates` holds ids, in the order they were assigned. Line 4 shows
+  the display names in that order, with a comma and a space between them. (`tasks.md`,
+  K1 and K7)
+- **A paying task that has just paid** is still in its place in the list, at
+  `0/15 (0.0%)`, with no `Assigned to:` line. The player never sees it at 100%.
+  **Stage B** (Tasks pay out and repeat)
+- **A task that does not pay** leaves the list in the tick that completes it, so the
+  player never sees it at 100% either. Completed tasks are not shown on this tab.
 
 ### M9. Tasks tab: assigning
 
@@ -238,6 +290,17 @@ in `game.tasks`, in those orders. Busy subordinates and taken tasks are included
 refresh, a tick, an assignment and a new game all leave it alone, even when the
 chosen task is no longer among the choices; its name then stays visible in the
 box. (`_update_comboboxes` replaces only the choices.)
+
+A payout therefore leaves both boxes as they were. The paying task is still among the
+choices, so one press of Assign puts the same subordinate on the same task again.
+**Stage B** (Tasks pay out and repeat)
+
+**Several subordinates on one paying task.** One press assigns one subordinate. To add
+another, the player chooses that one in the first box, leaves the task box alone, and
+presses Assign again. Each press gives the ordinary success message, naming only the
+subordinate just assigned. After a payout everyone on the task is free, and one press
+assigns again only the one still in the box. The screen does not count workers: the
+call in M1 decides what is accepted. (`tasks.md`, K7)
 
 **Pressing Assign** (`_assign_task`):
 
@@ -268,6 +331,11 @@ Heading `EVENTS LOG`, then the log text. (`_create_events_tab`, `_update_events`
 - Entries are shown exactly as they are in the list. A `[` is not treated as
   formatting.
 - An empty log shows nothing.
+- Payout, hungry and famine lines need nothing special. They are shown as they are,
+  like every other line, for example
+  `Day 4: Task 'Foundry Quota' completed! +12 Materials.` and
+  `Day 14: FAMINE: The city has starved.` **Stage B** (Tasks pay out and repeat;
+  Famine)
 
 **Where the view is after a refresh.** **Changed** (The whole log can be read):
 the prototype jumps to the end every time.
@@ -301,8 +369,9 @@ both boxes, and the clock controls. (`_update_display`)
 | Play, Pause, or choosing a speed | the clock controls only | `_start_automation`, `_pause_automation`, `_set_speed` |
 | A press that is ignored after game over | nothing | M13 |
 
-- After a tick, the order is: ask the two questions in M1, pause the clock if
-  either answer is `true`, refresh, then show the message. The player therefore
+- After a tick, the order is: ask whether the game is over and whether the alert is
+  due (M1), pause the clock if either answer is `true`, refresh, then show the
+  message. The player therefore
   sees the new day and the paused clock behind the message.
 - Tabs that are not open are refreshed too.
 - A refresh does not change which tab is open.
@@ -320,22 +389,27 @@ both boxes, and the clock controls. (`_update_display`)
 
 ### M13. Game over
 
-**Changed** (A failed tribute ends the game). In the prototype a missed tribute
-only logs a line, and play goes on.
+**Changed** (A failed tribute ends the game) and **Stage B** (Famine). There are two
+ways to lose and no way to win. In the prototype a missed tribute only logs a line,
+and play goes on.
 
 After each tick, automatic or by hand, the screen asks `game.is_game_over()`. If
 it is `true`:
 
 1. The clock pauses. The chosen speed stays in the indicator.
-2. Everything is refreshed. The countdown shows 0 days, and the last line of the
-   log is the missed line from `imperial-tribute.md`.
-3. One message appears, with an OK button that only closes it:
+2. Everything is refreshed. After a missed tribute, the countdown shows 0 days and the
+   last line of the log is the missed line from `imperial-tribute.md`. After a famine,
+   the hunger line reads `[!] Hungry Days in a Row: 3 of 3` and the last two lines of
+   the log are the hungry line and the famine line from `resources.md`.
+3. One message appears, with an OK button that only closes it. The screen picks its
+   text from `game.game_over_cause()` and from nothing else:
 
-| Title | Text |
-|---|---|
-| `Game Over` | `The Imperial tribute was not paid. The game is over. Press New Game to play again.` |
+| `game_over_cause()` | Title | Text |
+|---|---|---|
+| `TRIBUTE` | `Game Over` | `The Imperial tribute was not paid. The game is over. Press New Game to play again.` |
+| `FAMINE` | `Game Over` | `The city starved. The game is over. Press New Game to play again.` |
 
-Until a new game is confirmed:
+Until a new game is confirmed, and the same after both:
 
 - Play/Pause, Slow, Normal, Fast, Single Tick and Assign are disabled and do
   nothing. The main screen also ignores these presses if they arrive anyway: it
@@ -354,10 +428,13 @@ both still report every press. Only the main screen ignores presses.
 ### M14. Low Materials alert
 
 **Changed** (Low Materials alert). The prototype has a pop-up for this that can
-never appear; see "Left out".
+never appear; see "Left out". Stage B leaves the rule as it was, but the amount it
+names now grows: 30 for the first tribute, 40 for the second, and so on (Tribute
+climbs).
 
 After each tick, automatic or by hand, the screen asks
-`game.tribute.is_low_materials_alert(game.resources)`. If it is `true`:
+`game.tribute.is_low_materials_alert(game.resources)`. If it is `true` and the game is
+not over:
 
 1. The clock pauses and keeps the chosen speed. If it was paused already, it
    stays paused.
@@ -377,14 +454,17 @@ After each tick, automatic or by hand, the screen asks
   a full wait, and nothing else is disabled.
 - The alert is about the Materials held now, not a forecast. They may still grow
   to the amount in the last 3 days.
+- **If the city starves on that same day,** only the game-over message appears. The
+  simulation still answers `true` (`imperial-tribute.md`, "Edge cases"), and the
+  screen leaves the alert out, because no tribute will be collected any more.
 
 ### M15. Windows that overlap
 
 The clock can run behind an assignment message or the New Game question, so the
-alert or the game-over message can come due while a window is open. Only one
-window is shown at a time, and the later message waits. In every row the clock
-pauses, and the screen behind is refreshed, at the tick and not when the message
-appears.
+alert or the game-over message, for either ending, can come due while a window is
+open. Only one window is shown at a time, and the later message waits. In every row
+the clock pauses, and the screen behind is refreshed, at the tick and not when the
+message appears.
 
 | Open window | Comes due | What the player sees |
 |---|---|---|
@@ -401,21 +481,36 @@ appears.
 
 ## Edge cases
 
-- **Finished task still chosen.** Pressing Assign gives `Assignment Failed`.
-  After a new game the same choice is valid again. (`_update_comboboxes`,
-  `_assign_task`, `_new_game`)
+- **Finished task still chosen.** If it pays, it is still in the list and pressing
+  Assign works. If it does not, which today means the audit, pressing Assign gives
+  `Assignment Failed`, and after a new game the same choice is valid again.
+  (`_update_comboboxes`, `_assign_task`, `_new_game`; Stage B, "Tasks pay out and
+  repeat")
 - **Assigning the same pair twice.** The simulation returns `true`, so the
-  success message appears again. (`_assign_task`)
+  success message appears again. (`_assign_task`) The name is still in the
+  `Assigned to:` line only once.
+- **Freed without taking a turn.** When one worker's roll finishes a paying task, those
+  after them have no progress line that day. They still leave the `Assigned to:` line
+  with the others. (`tasks.md`, K8)
+- **Everything pays on one day.** Each payout has its own log line. The Resources tab
+  shows only the totals after the whole day, meal and tribute included.
 - **Assigning while the clock runs.** Allowed. It counts from the next tick.
   (`_assign_task`)
 - **Single Tick pressed quickly.** Each press is one full tick.
   (`_advance_tick`)
-- **Tribute paid.** The countdown goes from `1 day` to `30 days` and the mark goes
-  away. (`_update_status`)
+- **Tribute paid.** The countdown goes from `1 day` to `10 days`, the amount shown goes
+  up by 10, and the mark goes away. (`_update_status`; Stage B, "Tribute climbs")
 - **Tribute missed.** The countdown goes from `1 day` to `0 days`, the mark stays,
   and the game is over (M13).
 - **Exactly enough Materials at 3 days.** With 30 held and 30 due there is no
-  alert. With 29 there is.
+  alert. With 29 there is. For the second tribute the same holds at 40 and 39.
+- **Food again after a hungry day.** The hunger line is empty after the first full
+  meal, whatever it said before. (Stage B, "Famine")
+- **Famine on the day tribute is due.** The tribute line shows `0 days`, but nothing
+  was collected or missed. The message is the one for famine. (`daily-tick.md`, "Edge
+  cases")
+- **New Game after hungry days or a famine.** The new city is fed: the hunger line is
+  empty.
 - **Assigning when the countdown is at 3.** The display is refreshed, but the alert
   does not come again (M14).
 - **New Game while running at Fast.** The new game is paused with Slow chosen.
@@ -426,7 +521,8 @@ appears.
 - **More than 50 log entries.** All are shown. The prototype drops the first at
   51 (`_update_events`).
 - **An id with nobody behind it.** Only a test can set this up. Show the id
-  itself in place of the name. This is a porting choice: the prototype stores
+  itself in place of the name, also when it is one of several in an `Assigned to:`
+  line. This is a porting choice: the prototype stores
   names, so it always has one to show.
 - **Closing the window** ends the game with no question. The prototype stops the
   clock first (`main.on_closing`); in Godot quitting is enough.
@@ -458,26 +554,56 @@ Parts 1 to 8 are built and merged:
 | 7. Events Log tab | M10 | `scenes/ui/events_tab.tscn`, `scripts/ui/events_tab.gd`, `tests/test_events_tab.gd` |
 | 8. Main screen | M1, M5, the messages in M9, M11, M12 | `scenes/main.tscn`, `scripts/main.gd`, `scenes/ui/theme.tres`, `tests/test_main_screen.gd` |
 
-### Stage Q changes
+Stage Q changed them in five parts, which are also built and merged: Q1, the wording of
+M2; Q2, the whole log of M10; Q3, the default speed and the paused indicator of M3 to
+M5; Q4, the Assign button after game over; Q5, game over, the alert and the waiting
+messages of M13 to M15.
 
-Q1 to Q4 share no file and can be built side by side. Q5 comes last. "The
-simulation" means the order that adds `ImperialTribute.failed`,
-`GameState.is_game_over()` and `ImperialTribute.is_low_materials_alert()`.
+### Stage B changes
 
-| Part | Rules | Files | Existing tests it breaks and must update | New tests | Needs first |
+Three parts. "The simulation" means the code orders that change `scripts/sim/` for
+Stage B.
+
+| Part | Rules | Files | Existing tests it breaks and must update | New tests | Must be merged first |
 |---|---|---|---|---|---|
-| Q1. Wording | M2 | `scripts/ui/status_panel.gd`, `tests/test_status_panel.gd` | T11 | none | nothing |
-| Q2. Whole log | M10 | `scripts/ui/events_tab.gd`, `tests/test_events_tab.gd` | T23, both methods | S1 to S9, by hand | nothing |
-| Q3. Default speed and paused indicator | M3, M4 and M5, except game over in the main screen | `scripts/ui/tick_clock.gd`, `scripts/ui/clock_panel.gd`, `scenes/ui/clock_panel.tscn`, `scripts/main.gd`, `tests/test_tick_clock.gd`, `tests/test_clock_panel.gd`, `tests/test_main_screen.gd` | T1, T2 and T12. The test that chooses `NONE` while running is removed. In the main screen: T24, T25 and `test_t26_new_game`. | none | nothing |
-| Q4. Tasks tab after game over | M9 and M13, the Assign button | `scripts/ui/tasks_tab.gd`, `tests/test_tasks_tab.gd` | none | T29 | the simulation |
-| Q5. Game over, alert and waiting messages | M1, M9 and M11 where they changed, M13, M14, M15 | `scripts/main.gd`, `scenes/main.tscn`, `tests/test_main_screen.gd` | none | T30 to T35; W1 to W6, by hand | Q3, Q4 and the simulation |
+| B1. Tasks tab | M8; M9 needs no change in code | `scripts/ui/tasks_tab.gd`, `tests/test_tasks_tab.gd`, `tests/test_main_screen.gd` | Those listed below | T37 | Nothing. **It goes in the same order as the simulation change** that renames `assigned_subordinate` and changes the starting tasks |
+| B2. Status panel | M2 | `scenes/ui/status_panel.tscn`, `scripts/ui/status_panel.gd`, `tests/test_status_panel.gd` | None. The last row of T11 gets new values | T36 | `Population`, `Balance` and `GameState.population` |
+| B3. Main screen | M1, M11, M13, M14, M15 | `scripts/main.gd`, `tests/test_main_screen.gd` | None | T38 to T44, the new last row of T35, the status lines in T24; H1, W7 and W8, by hand | The whole simulation, B1 and B2 |
 
-- In Q3, `test_tick_clock.gd` and `test_clock_panel.gd` do not even load once
-  `NONE` is gone, so every use of it in them must go too.
-- Q3 already gives the clock controls their `game_over` argument, with `false` as
-  its default, so it does not need the simulation. Q5 passes the real answer.
-- `tests/test_main_screen.gd` also checks status, log and task texts, but none
-  that Q1, Q2 or Q4 changes.
+- **B1 and B2 share no file** and can be built side by side, if `Population` was merged
+  before the order that holds B1. If one order makes the whole simulation change, B1 is
+  in it and B2 comes after it.
+- **B3 comes last.** It shares `tests/test_main_screen.gd` with B1, and its tests read
+  the lines that B2 adds.
+- Until B3 is merged, a famine shows the message for a missed tribute, and the alert
+  can follow it.
+- The Resources, Subordinates and Events Log tabs, the clock and the clock controls
+  need no change, and neither do their tests.
+
+**Interface code that uses `assigned_subordinate`:** only `scripts/ui/tasks_tab.gd`, in
+`_make_entry`. Every refresh of the main screen runs it, so without B1 almost every test
+in `tests/test_main_screen.gd` hits a script error, not only those listed here. No file
+in `scripts/ui/` or `scenes/`, nor `scripts/main.gd`, names a removed task id.
+
+**Existing test methods that break when the simulation changes:**
+
+| File | Because of | Methods |
+|---|---|---|
+| `tests/test_tasks_tab.gd` | `assigned_subordinate` | `test_edge_unknown_subordinate_id`; `test_m1_the_game_is_only_read` (in `_snapshot`) |
+| `tests/test_tasks_tab.gd` | the id `mining` | `test_t20_choices_and_nothing_chosen`, `test_m9_one_signal_per_press_after_refreshes`, `test_m1_the_game_is_only_read` |
+| `tests/test_tasks_tab.gd` | the names, number or places of the old tasks | `test_t17_new_game_list`, `test_t18_progress_and_assignment`, `test_t19_no_description`, `test_t20_choices_and_nothing_chosen`, `test_t21_assign_sends_the_chosen_ids`, `test_t21_task_only`, `test_t22_choices_survive`, `test_t22_choice_follows_its_id`, `test_t29_game_over` |
+| `tests/test_main_screen.gd` | the names, number or places of the old tasks | `test_t24_launch`, `test_t26_new_game`, `test_t26_new_game_keeps_the_choices`, `test_t27_messages`, `test_t28_walkthrough`, `test_t31_alert_once_per_tribute`, `test_t32_game_over`, `test_t33_blocked_controls`, `test_t33_blocked_controls_refresh_nothing`, `test_t34_new_game_after_game_over` |
+| `tests/test_main_screen.gd` | the meal: Biologics | `test_t28_walkthrough`, `test_t32_game_over` |
+| `tests/test_main_screen.gd` | the new tribute | `test_t31_alert_once_per_tribute` |
+
+- `tests/test_main_screen.gd` names no removed id; it uses their display names and their
+  places in the box.
+- If the simulation is changed in several orders, each updates the methods that its own
+  change breaks. The new values below for one cause do not depend on the other causes, so
+  they can be used at once. Orders that both touch `tests/test_main_screen.gd` cannot be
+  built side by side.
+- `tests/run_tests.gd` counts a method that stops on a script error as passed. Search the
+  output for `SCRIPT ERROR` as well as `FAIL`.
 
 ### How the parts connect
 
@@ -520,7 +646,7 @@ therefore appears at once.
 
 | Scene | Nodes |
 |---|---|
-| Status | `%DayLabel`, `%TributeLabel` |
+| Status | `%DayLabel`, `%TributeLabel`, `%PopulationLabel`, `%FoodLabel`, `%HungerLabel` (`Label`, one line each, from top to bottom) |
 | Clock controls | `%PlayPauseButton`, `%SlowButton`, `%NormalButton`, `%FastButton`, `%SpeedLabel`, `%TickButton`, `%NewGameButton` |
 | Resources | `%MaterialsLabel`, `%BiologicsLabel`, `%MineralsLabel` |
 | Subordinates | `%List`, with one child per subordinate |
@@ -580,6 +706,12 @@ in a running scene tree:
   - on No, X or Escape, `canceled` is sent before the dialog is hidden, so
     `canceled` is not a signal to open the next one.
 
+Tried in Godot 4.8 stable for the Stage B changes, in a running scene tree:
+
+- **An empty `Label` keeps the height of one line.** For the hunger line, set `text` to
+  `""` and leave the label visible. Hiding it made the status panel 27 pixels shorter,
+  and the tabs, with the log in them, moved up and down by that much.
+
 ## How to test
 
 ### Headless tests
@@ -588,8 +720,10 @@ Each test instantiates its own scene, does not add it to the tree, and calls
 `free()` on it at the end. A test "presses" a button with `pressed.emit()`. This
 works even on a disabled button, so check `disabled` separately.
 
-T29 to T35 need the simulation members listed under "Stage Q changes". The other
-tests do not.
+The seeded values were produced in Godot 4.8 stable, by running the interface on a
+throwaway copy of the simulation with the Stage B rules. They hold for the numbers in
+`Balance` today: if the owner tunes one, the tests that depend on it change with it.
+Texts are compared whole.
 
 "Seed 2 game" means `GameState.new(rng)` with a generator with `seed = 2`. Its
 subordinates are listed in `subordinates.md`, T4. The texts of a list entry are
@@ -623,7 +757,39 @@ the `text` values of the labels under it, from top to bottom.
 | 6 | 2 | 30 | `Day 6` | `[!] Imperial Tribute Due: 2 days (30 Materials)` |
 | 7 | 1 | 30 | `Day 7` | `[!] Imperial Tribute Due: 1 day (30 Materials)` |
 | 8 | 0 | 30 | `Day 8` | `[!] Imperial Tribute Due: 0 days (30 Materials)` |
-| 8 | 30 | 45 | `Day 8` | `Imperial Tribute Due: 30 days (45 Materials)` |
+| 8 | 10 | 40 | `Day 8` | `Imperial Tribute Due: 10 days (40 Materials)` |
+
+**T36, population and food.** The three texts are those of `%PopulationLabel`,
+`%FoodLabel` and `%HungerLabel`. Use one panel and one seed 2 game for all of it.
+
+1. Refresh with the new game: `Population: 4,000`, `Food: 4 Biologics eaten each day`
+   and `""`.
+2. For each row, set `resources.biologics`, call
+   `game.population.eat(game.resources, 2)` and refresh. The first two texts never
+   change.
+
+| Biologics before the meal | `hungry_days` after it | Hunger text |
+|---|---|---|
+| 0 | 1 | `[!] Hungry Days in a Row: 1 of 3` |
+| 3 | 2 | `[!] Hungry Days in a Row: 2 of 3` |
+| 4 | 0 | `""` |
+| 5 | 0 | `""` |
+| 0 | 1 | `[!] Hungry Days in a Row: 1 of 3` |
+| 1 | 2 | `[!] Hungry Days in a Row: 2 of 3` |
+| 2 | 3 | `[!] Hungry Days in a Row: 3 of 3` |
+
+3. For each row, set `population.size` and refresh:
+
+| `size` | Population text | Food text |
+|---|---|---|
+| 0 | `Population: 0` | `Food: 0 Biologics eaten each day` |
+| 999 | `Population: 999` | `Food: 0 Biologics eaten each day` |
+| 1000 | `Population: 1,000` | `Food: 1 Biologics eaten each day` |
+| 12000 | `Population: 12,000` | `Food: 12 Biologics eaten each day` |
+| 1234567 | `Population: 1,234,567` | `Food: 1234 Biologics eaten each day` |
+
+A refresh changes nothing in the game: `size`, `hungry_days`, `starved`, the resources
+and `rng.state` are the same before and after each one.
 
 **Clock controls: `tests/test_clock_panel.gd`** (M4)
 
@@ -682,23 +848,56 @@ three children, not six.
 
 **Tasks: `tests/test_tasks_tab.gd`** (M8, M9)
 
-**T17.** Seed 2 game. `%List` has four children, in the order of `tasks.md`, K5.
-The texts of the first are `Improve Mining Operations (Logistics)`,
-`0/15 (0.0%)` and `Description: Increase mineral extraction efficiency`, with no
-"Assigned to" line.
+**T17.** Seed 2 game. `%List` has three children with exactly these texts:
 
-**T18.** Set the progress of `mining` to 10, `patrol` to 1 and `audit` to 4, and
+```
+Foundry Quota (Logistics)
+0/15 (0.0%)
+Pays: 12 Materials
+Description: Run the foundries to add Materials to the stockpile
+
+Hydroponics Harvest (Logistics)
+0/15 (0.0%)
+Pays: 12 Biologics
+Description: Bring in the hydroponics crop to add Biologics to the stockpile
+
+Test Action: Administrative Audit (Intelligence)
+0/5 (0.0%)
+Description: Development test: completes after exactly five simulation ticks.
+```
+
+In the test, take the three descriptions from the tasks themselves
+(`"Description: " + task.description`), because `tasks.md` owns their wording. The same
+goes for every other test here that compares a whole entry.
+
+**T18.** Set the progress of `quota` to 10, `harvest` to 1 and `audit` to 4, and
 assign `illyana` to `audit`. Refresh. The progress texts are `10/15 (66.7%)`,
-`1/12 (8.3%)`, `0/20 (0.0%)` and `4/5 (80.0%)`, and the bar values match them to
-within 0.1. Only the `audit` entry has an `Assigned to: Courtier Illyana` line,
-between its progress and its description.
+`1/15 (6.7%)` and `4/5 (80.0%)`, and the bar values match them to within 0.1. Only the
+`audit` entry has an `Assigned to: Courtier Illyana` line, between its progress and its
+description. Every entry has four lines.
 
-**T19.** Set the `description` of `mining` to `""` and refresh. Its entry has no
-line starting with `Description:`.
+**T19.** Set the `description` of `quota` to `""` and refresh. Its entry is exactly
+`Foundry Quota (Logistics)`, `0/15 (0.0%)`, `Pays: 12 Materials`.
+
+**T37, one, two and three workers.** Seed 2 game. Assign to `quota` in this order,
+refreshing after each. Each assignment returns `true`.
+
+| Assign | Line 4 of the `quota` entry |
+|---|---|
+| `illyana` | `Assigned to: Courtier Illyana` |
+| `vex` | `Assigned to: Courtier Illyana, Administrator Vex` |
+| `korrath` | `Assigned to: Courtier Illyana, Administrator Vex, Strategos Korrath` |
+
+The entry always has five lines. The other four are those of T17, and so are the whole
+entries of the other two tasks. If the first name is ever Vex, the names followed the
+order of `subordinates`.
+
+For the edge case "an id with nobody behind it", set the `assigned_subordinates` of
+`quota` to `["ghost"]` and refresh: line 4 is `Assigned to: ghost`.
 
 **T20.** After the first refresh, both boxes have nothing chosen (`selected` is
--1). The subordinate box lists the three names and the task box the four names,
-in order. Assign `vex` to `mining` and refresh: the choices are the same.
+-1). The subordinate box lists the three names and the task box the three task names,
+in order. Assign `vex` to `quota` and refresh: the choices are the same.
 
 **T21.** Press Assign with both boxes empty: the signal carries `""` and `""`.
 Choose Courtier Illyana only: `illyana` and `""`. Choose the audit as well:
@@ -707,9 +906,9 @@ Choose Courtier Illyana only: `illyana` and `""`. Choose the audit as well:
 
 **T22.** With both chosen as at the end of T21, refresh: both choices are the
 same. Assign `illyana` to `audit` in the game, tick five times and refresh. The
-task box has three choices, its `text` is still
+task box has two choices, its `text` is still
 `Test Action: Administrative Audit`, and Assign still sends `illyana` and `audit`.
-Refresh with a new `GameState`: four choices, and the audit is the selected one.
+Refresh with a new `GameState`: three choices, and the audit is the selected one.
 
 **Events Log: `tests/test_events_tab.gd`** (M10)
 
@@ -739,15 +938,19 @@ Assign is enabled, and the choices are still the same.
 
 **Main screen: `tests/test_main_screen.gd`** (M1, M3, M5, M9, M11)
 
-Each test instantiates `scenes/main.tscn` and calls `start(rng)` with seed 2. No
-random event happens in the first five ticks with this seed. "Day" means the
+Each test instantiates `scenes/main.tscn` and calls `start(rng)` with seed 2. "Day"
+means the
 text of the day label. "Message" means the title and text of `%MessageDialog`,
 compared whole. The dialog keeps its last title and text after it is closed, so
-set both to `""` before a step that must not show a message.
+set both to `""` before a step that must not show a message. "The hunger line" is the
+text of `%HungerLabel`, and "1 of 3" stands for `[!] Hungry Days in a Row: 1 of 3`.
+
+With this seed, and while nobody works on a paying task, the city goes hungry on Day 12
+and starves on Day 14. Tests that go further set Biologics to 1000 after `start`.
 
 **T24, launch.** `%Tabs` has the titles `Resources`, `Subordinates`, `Tasks` and
 `Events Log`, and the first is open. Day is `Day 1`, and the texts of T11 (first
-row), T12 (first row), T14, T15 and T17 are shown.
+row), T12 (first row), T14, T15, T17 and T36 (step 1) are shown.
 
 **T25, the clock table.** In order, on one screen:
 
@@ -773,7 +976,7 @@ the title and text in M5.
 
 - Emit the dialog's `canceled` signal: `Day 3`, still running, `Speed: Fast`.
 - Press New Game again and emit `confirmed`: `Day 1`, `Materials: 50`, an empty
-  log, four tasks at 0, nobody assigned, `Play`, `Speed: Slow (paused)`, only Slow
+  log, the three tasks of T17, nobody assigned, `Play`, `Speed: Slow (paused)`, only Slow
   disabled, the Tasks tab still open, and both choices still in their boxes.
   `_process(10.0)` leaves it at `Day 1`.
 - Press Play and `_process(1.5)`: `Day 1`. `_process(0.5)`: `Day 2`. The new game
@@ -787,8 +990,8 @@ the title and text in M5.
 | Courtier Illyana only | the same |
 | Courtier Illyana and the audit | `Assignment`: `Courtier Illyana assigned to Test Action: Administrative Audit` |
 | the same again | the same success message |
-| Courtier Illyana and Noble Relations | `Assignment Failed`: `Could not assign subordinate to task` |
-| Administrator Vex and the audit | the same refusal |
+| Courtier Illyana and Foundry Quota | `Assignment Failed`: `Could not assign subordinate to task` (Illyana is busy) |
+| Administrator Vex and the audit | the same refusal (the audit takes only one) |
 
 After the third row, and with no tick, the Subordinates tab shows Illyana working
 on the audit and the Tasks tab shows the audit assigned to Illyana. The day and
@@ -799,13 +1002,13 @@ Play, then call `_process(2.0)` five times. After each call:
 
 | Call | Day | Tribute line | Audit | Materials | Biologics | Minerals |
 |---|---|---|---|---|---|---|
-| 1 | `Day 2` | `Imperial Tribute Due: 6 days (30 Materials)` | `1/5 (20.0%)` | 51 | 31 | 20 |
-| 2 | `Day 3` | `Imperial Tribute Due: 5 days (30 Materials)` | `2/5 (40.0%)` | 54 | 32 | 22 |
-| 3 | `Day 4` | `Imperial Tribute Due: 4 days (30 Materials)` | `3/5 (60.0%)` | 55 | 34 | 24 |
-| 4 | `Day 5` | `[!] Imperial Tribute Due: 3 days (30 Materials)` | `4/5 (80.0%)` | 56 | 35 | 24 |
-| 5 | `Day 6` | `[!] Imperial Tribute Due: 2 days (30 Materials)` | not in the list | 58 | 37 | 26 |
+| 1 | `Day 2` | `Imperial Tribute Due: 6 days (30 Materials)` | `1/5 (20.0%)` | 51 | 27 | 20 |
+| 2 | `Day 3` | `Imperial Tribute Due: 5 days (30 Materials)` | `2/5 (40.0%)` | 54 | 24 | 22 |
+| 3 | `Day 4` | `Imperial Tribute Due: 4 days (30 Materials)` | `3/5 (60.0%)` | 55 | 22 | 24 |
+| 4 | `Day 5` | `[!] Imperial Tribute Due: 3 days (30 Materials)` | `4/5 (80.0%)` | 56 | 19 | 24 |
+| 5 | `Day 6` | `[!] Imperial Tribute Due: 2 days (30 Materials)` | not in the list | 58 | 17 | 26 |
 
-The log then shows exactly:
+The hunger line is empty after every call. The log then shows exactly:
 
 ```
 Day 2: Courtier Illyana made 1 progress on Test Action: Administrative Audit
@@ -817,7 +1020,60 @@ Day 6: Task 'Test Action: Administrative Audit' completed!
 ```
 
 Illyana's entry no longer has a "Working on" part. Pressing Assign again, with the
-choices unchanged, gives the refusal message.
+choices unchanged, gives the refusal message, because the audit does not repeat.
+
+**T38, a payout, and the same pair again.** Choose Administrator Vex and Foundry Quota
+and press Assign: `Assignment`: `Administrator Vex assigned to Foundry Quota`. Clear the
+message and press Single Tick three times:
+
+| Day | Foundry Quota: progress and `Assigned to:` line | Materials | Biologics | Minerals |
+|---|---|---|---|---|
+| `Day 2` | `7/15 (46.7%)`, `Assigned to: Administrator Vex` | 51 | 28 | 20 |
+| `Day 3` | `12/15 (80.0%)`, `Assigned to: Administrator Vex` | 52 | 25 | 21 |
+| `Day 4` | `0/15 (0.0%)`, no such line | 67 | 22 | 21 |
+
+On `Day 4` the Tasks tab is exactly that of T17 and the Subordinates tab exactly that of
+T15. No message was set by a tick. The boxes still show `Administrator Vex` and
+`Foundry Quota`. The log is exactly:
+
+```
+Day 2: Administrator Vex made 7 progress on Foundry Quota
+Day 3: Administrator Vex made 5 progress on Foundry Quota
+Day 4: Administrator Vex made 6 progress on Foundry Quota
+Day 4: Task 'Foundry Quota' completed! +12 Materials.
+```
+
+Press Assign once, touching neither box: the same success message, and the entry has
+`Assigned to: Administrator Vex` again at `0/15 (0.0%)`. Clear the message and press
+Single Tick twice. After the first, the progress is `12/15 (80.0%)`. After the second,
+the Tasks tab is that of T17 again, the resources are 81, 17 and 23, and the log has
+these three more lines:
+
+```
+Day 5: Administrator Vex made 12 progress on Foundry Quota
+Day 6: Administrator Vex made 10 progress on Foundry Quota
+Day 6: Task 'Foundry Quota' completed! +12 Materials.
+```
+
+**T39, three subordinates, one press each.** Choose Foundry Quota. Then choose Strategos
+Korrath and press Assign, Courtier Illyana and press Assign, Administrator Vex and press
+Assign. The messages are `Assignment`: `<name> assigned to Foundry Quota`, each with its
+own name only. The entry then has
+`Assigned to: Strategos Korrath, Courtier Illyana, Administrator Vex`, and all three
+subordinates have ` (Working on: Foundry Quota)` after their name.
+
+Clear the message and press Single Tick: `Day 2`, resources 63, 28 and 21, no message.
+The Tasks tab is that of T17 and the Subordinates tab that of T15. The log is exactly:
+
+```
+Day 2: Strategos Korrath made 4 progress on Foundry Quota
+Day 2: Courtier Illyana made 14 progress on Foundry Quota
+Day 2: Task 'Foundry Quota' completed! +12 Materials.
+```
+
+Vex took no turn and is free all the same. Press Assign once:
+`Administrator Vex assigned to Foundry Quota`, and the entry has
+`Assigned to: Administrator Vex` alone.
 
 **T30, the alert.** After `start`, set `game.resources.materials` to the first
 column. Then do four ticks: once with Play and `_process(2.0)` four times, and
@@ -831,8 +1087,8 @@ once, on a new screen, with four presses of Single Tick.
 No message is set by the first three ticks. In both rows the tribute line after the
 fourth is `[!] Imperial Tribute Due: 3 days (30 Materials)`.
 
-**T31, once per tribute.** Start with 23 Materials. Press Fast, press Play and call
-`_process(0.5)` four times: the alert of T30, with `Play` and
+**T31, once per tribute.** Start with 23 Materials and 1000 Biologics. Press Fast, press
+Play and call `_process(0.5)` four times: the alert of T30, with `Play` and
 `Speed: Fast (paused)`. Clear the message, then:
 
 | Step | Day | Tribute line | Materials | Message |
@@ -841,21 +1097,33 @@ fourth is `[!] Imperial Tribute Due: 3 days (30 Materials)`.
 | Assign Courtier Illyana to the audit | `Day 5` | the same | 29 | only the assignment message; clear it |
 | Press Play, `_process(0.5)` | `Day 6` | `[!] Imperial Tribute Due: 2 days (30 Materials)` | 31 | none |
 | `_process(0.5)` | `Day 7` | `[!] Imperial Tribute Due: 1 day (30 Materials)` | 34 | none |
-| `_process(0.5)` | `Day 8` | `Imperial Tribute Due: 30 days (30 Materials)` | 5 | none |
+| `_process(0.5)` | `Day 8` | `Imperial Tribute Due: 10 days (40 Materials)` | 5 | none |
+| `_process(0.5)` six times | `Day 14` | `Imperial Tribute Due: 4 days (40 Materials)` | 15 | none after any of them |
+| `_process(0.5)` | `Day 15` | `[!] Imperial Tribute Due: 3 days (40 Materials)` | 18 | `Low Materials`: `The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 18.` |
 
-The clock still runs after the last step. Then press Pause, set
-`tribute.days_until_due` to 4 and `resources.materials` to 0, and press Single
-Tick: the alert appears again, for the next tribute. Its text ends in
-`you have 1.`
+The clock runs from the third row to the row for `Day 14`. After the last row it is
+paused: `Play` and `Speed: Fast (paused)`.
 
-**T32, game over.** Set `game.resources.materials` to 0 after `start`. Press Single
-Tick three times. Choose Courtier Illyana and the audit, and press Assign. Press
+**T43, the second tribute, at 40 Materials.** After `start`, set Biologics to 1000 and
+Materials to the first column. Then do 14 ticks: once with Play and `_process(2.0)`, and
+once, on a new screen, with Single Tick.
+
+| Materials at the start | After the 14th tick | Message | Clock controls |
+|---|---|---|---|
+| 44 | `Day 15`, `Materials: 39` | `Low Materials`: `The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 39.` | `Play`, `Speed: Slow (paused)`, both ways |
+| 45 | `Day 15`, `Materials: 40` | none | With Play: `Pause`, `Speed: Slow`. By hand: `Play`, `Speed: Slow (paused)`. |
+
+No message is set by the first 13 ticks. In both rows the tribute line after the last is
+`[!] Imperial Tribute Due: 3 days (40 Materials)`.
+
+**T32, game over by a missed tribute.** Set `game.resources.materials` to 0 after
+`start`. Press Single Tick three times. Choose Courtier Illyana and the audit, and press Assign. Press
 Play and call `_process(2.0)`: `Day 5`, and the alert, ending in `you have 6.`
 Clear the message, press Play, and call `_process(2.0)` twice: `Day 7`, no message.
 Call it once more:
 
 - `Day 8`, `[!] Imperial Tribute Due: 0 days (30 Materials)`, `Materials: 12`,
-  `Biologics: 40`, `Minerals: 27`;
+  `Biologics: 12`, `Minerals: 27`, and an empty hunger line;
 - the message `Game Over`: `The Imperial tribute was not paid. The game is over.
   Press New Game to play again.` (one line, with single spaces);
 - `Play`, `Speed: Slow (paused)`; Play/Pause, Slow, Normal, Fast, Single Tick and
@@ -871,11 +1139,11 @@ Day 8: Courtier Illyana made 1 progress on Test Action: Administrative Audit
 Day 8: WARNING: Failed to pay Imperial tribute! Consequences incoming...
 ```
 
-**T33, blocked controls.** Go on from T32. Choose Administrator Vex and Improve
-Mining Operations, which are both free, and clear the message. Then press
+**T33, blocked controls.** Go on from T32. Choose Administrator Vex, who is free, and
+Foundry Quota, and clear the message. Then press
 Play/Pause, Slow, Normal, Fast, Single Tick and Assign, one at a time, with
 `_process(10.0)` after each. After each one, these are all as they were: the day,
-the resources, the log, the texts of the Subordinates and Tasks tabs, the clock
+the resources, the log, the status lines, the texts of the Subordinates and Tasks tabs, the clock
 controls, `clock.speed`, `clock.running` and `game.rng.state`. No message is set.
 
 **T34, New Game after game over.** Go on from T33.
@@ -884,14 +1152,84 @@ controls, `clock.speed`, `clock.running` and `game.rng.state`. No message is set
   disabled.
 - Press New Game and emit `confirmed`: `Day 1`, `Materials: 50`, an empty log,
   `Speed: Slow (paused)`, only Slow disabled, and Assign enabled.
-- Press Assign: `Assignment`: `Administrator Vex assigned to Improve Mining
-  Operations` (one line).
+- Press Assign: `Assignment`: `Administrator Vex assigned to Foundry Quota`.
 - Press Play and `_process(2.0)`: `Day 2`. Press Single Tick: `Day 3`. Press Fast:
   `Speed: Fast`.
 
+**T40, game over by famine.** Change nothing after `start` and assign nobody. Press Play
+and call `_process(2.0)` 13 times.
+
+| Call | Day | Hunger line | Materials | Biologics | Minerals | Message |
+|---|---|---|---|---|---|---|
+| 10 | `Day 11` | empty | 37 | 0 | 32 | none |
+| 11 | `Day 12` | 1 of 3 | 38 | 0 | 34 | none |
+| 12 | `Day 13` | 2 of 3 | 40 | 0 | 36 | none |
+| 13 | `Day 14` | 3 of 3 | 42 | 0 | 37 | `Game Over`: `The city starved. The game is over. Press New Game to play again.` |
+
+The clock still runs after call 12: `Pause`, `Speed: Slow`. After call 13:
+
+- the tribute line is `Imperial Tribute Due: 4 days (40 Materials)`, and the population
+  and food lines are those of T36, step 1;
+- the clock controls and the disabled buttons are those listed in T32;
+- the log is exactly:
+
+```
+Day 8: Imperial tribute of 30 Materials paid.
+Day 11: Food riots in the lower sectors - biologics consumed.
+Day 12: The city went hungry. It needed 4 Biologics and had 1.
+Day 13: The city went hungry. It needed 4 Biologics and had 2.
+Day 14: The city went hungry. It needed 4 Biologics and had 2.
+Day 14: FAMINE: The city has starved.
+```
+
+Clear the message and call `show_waiting_message()`: none. The game-over message came
+once.
+
+**T41, blocked controls and New Game after a famine.** Go on from T40.
+
+- Do the steps of T33. The result is the same: nothing changes and no message is set.
+- Press New Game and emit `canceled`: still `Day 14`, with the same buttons disabled.
+- Press New Game and emit `confirmed`: `Day 1`,
+  `Imperial Tribute Due: 7 days (30 Materials)`, an empty hunger line, resources 50, 30
+  and 20, an empty log, the tasks of T17, `Speed: Slow (paused)`, only Slow disabled,
+  Assign enabled, and no message.
+- Press Assign: `Assignment`: `Administrator Vex assigned to Foundry Quota`. Press Play
+  and `_process(2.0)`: `Day 2`.
+
+**T42, a full meal clears the hunger line.** Press Single Tick 10 times: `Day 11`. Choose
+Administrator Vex and Hydroponics Harvest, press Assign and clear the message. Press
+Single Tick twice:
+
+| Day | Hunger line | Hydroponics Harvest | Materials | Biologics | Minerals | Message |
+|---|---|---|---|---|---|---|
+| `Day 12` | 1 of 3 | `6/15 (40.0%)` | 40 | 0 | 34 | none |
+| `Day 13` | empty | `0/15 (0.0%)` | 41 | 9 | 35 | none |
+
+The last four lines of the log are:
+
+```
+Day 12: Administrator Vex made 6 progress on Hydroponics Harvest
+Day 12: The city went hungry. It needed 4 Biologics and had 1.
+Day 13: Administrator Vex made 9 progress on Hydroponics Harvest
+Day 13: Task 'Hydroponics Harvest' completed! +12 Biologics.
+```
+
+**T44, famine on a day that has something else.** For each row, start a new screen, set
+`population.hungry_days` to 2, Biologics and Materials to 0, and `days_until_due` as
+given. Press Single Tick once: `Day 2`.
+
+| `days_until_due` before | Tribute line after | Message |
+|---|---|---|
+| 4 | `[!] Imperial Tribute Due: 3 days (30 Materials)` | the famine message of T40 |
+| 1 | `[!] Imperial Tribute Due: 0 days (30 Materials)` | the famine message of T40 |
+
+In the first row `is_low_materials_alert(game.resources)` is `true`, but clearing the
+message and calling `show_waiting_message()` shows no alert. In the second there is no
+tribute line in the log.
+
 **T35, waiting messages.** Set a dialog's `visible` directly to stand for an open
 window. Each row starts with a new screen, 23 Materials and three presses of Single
-Tick.
+Tick, except the last two.
 
 | Steps | Message |
 |---|---|
@@ -901,15 +1239,18 @@ Tick.
 | Press Assign with nothing chosen, set the message dialog `visible`, press Single Tick | still `Assignment`: `Please select both a subordinate and a task`; `Day 5` |
 | then hide it, call `show_waiting_message()` | the alert of T30 |
 | Set the question `visible`, press Single Tick, hide it, emit `confirmed`, call `show_waiting_message()` | none; `Day 1` |
+| New screen, 0 Biologics, two presses of Single Tick. Set the question `visible`, press Single Tick | none; `Day 4` |
+| then hide it, call `show_waiting_message()` | the famine message of T40 |
 
 Rows that begin with "then" go on from the row above.
 
 **By reading the code** (M1). No file in `scripts/ui/`, nor `scripts/main.gd`,
 sets a field of a simulation object or calls one of its methods that changes
 state, other than the three calls in M1. None of them compares the days left or
-the Materials held to decide on the alert or the end of the game: the main screen
-asks the two questions in M1, the Tasks tab asks `is_game_over()`, and the clock
-controls use only their argument. Nothing in `scripts/sim/` names a file or class
+the Materials held to decide on the alert or the end of the game, or compares the
+hungry days with the limit: the main screen asks the three questions in M1, the Tasks
+tab asks `is_game_over()`, and the clock controls use only their argument. The food
+needed and the limit are not written out as numbers. Nothing in `scripts/sim/` names a file or class
 from the interface.
 
 ### Checks that need a running scene tree
@@ -945,9 +1286,16 @@ exactly the same.
 | S8, New Game while scrolled up | Set `bar.value` to 100, confirm New Game, add 3 entries, then 97 more. Do it again with Resources open from just after the scrolling until all the entries are added. | With 3 entries all are visible. With 100, at the end, both times. |
 | S9, long entries | Add an entry of 200 words while scrolled up, and another while at the end. | Not moved; at the end |
 
+**The hunger line (M2).** Add `scenes/main.tscn` to `root` and call `start` with seed 2.
+
+| Check | Steps | Expected |
+|---|---|---|
+| H1 | Set Biologics to 0. Open Events Log, add 200 entries as above, and set `bar.value` to 500. Press Single Tick twice, set Biologics to 50 and press it again. | The hunger line is empty, 1 of 3, 2 of 3, empty. `%Tabs.global_position`, `%Tabs.size` and `bar.value` are the same all four times. |
+
 **Windows (M15).** Add `scenes/main.tscn` to `root`, call `start` with seed 2, set
 Materials to 0 and press Single Tick three times. The next tick brings the alert,
-and three more after it bring the end of the game. No step may print an error.
+and three more after it bring the end of the game. For W7 and W8, set Biologics to 0
+instead and press Single Tick twice; the next tick brings the famine. No step may print an error.
 
 | Check | Steps | Expected |
 |---|---|---|
@@ -957,6 +1305,8 @@ and three more after it bring the end of the game. No step may print an error.
 | W4 | Press New Game, do a tick, answer Yes. | `Day 1`, no window open, and none later |
 | W5 | Go on to `Day 7`, press Play and New Game, let the tick to `Day 8` come, answer No. | Only the question; then the game-over message, once |
 | W6 | With a message open, push a mouse click on the New Game button to `root`. Close the message and click again. | Nothing; then the question opens |
+| W7 | Press Play and New Game, let the tick to `Day 4` come, answer No. Do it again, closing with X, and again with Yes. | Only the question, and the clock stops; then the famine message, once. After Yes: `Day 1` and no message. |
+| W8 | Press Play, press Assign with nothing chosen, let the tick to `Day 4` come, press OK. | The assignment message stays until OK; then the famine message |
 
 ### What a person must look at
 
@@ -971,7 +1321,7 @@ Run the game in a window.
 - **P4.** The disabled speed button looks different from the other two, paused and
   running, and the indicator with ` (paused)` is not cut off.
 - **P5.** All messages and the New Game question appear in front, can be read, and
-  close with their buttons. This includes the alert and the game-over message.
+  close with their buttons. This includes the alert and both game-over messages.
 - **P6.** In a small window, the Subordinates and Tasks lists scroll to their last
   line.
 - **P7.** With more than a screenful of log entries, the newest is visible after
@@ -979,56 +1329,83 @@ Run the game in a window.
   while another tab was open. After scrolling up with the wheel or the bar, the
   text stays still while the clock runs, and the first entry can be reached. Back
   at the end, the view follows again.
-
 - **P8.** Lists do not flicker or show old and new entries together on Fast.
+- **P9.** All five status lines can be read. Nothing below them moves when the hunger line
+  appears or goes away.
 
 ### Walkthrough for a person
 
 Dice pools, needs and resource amounts differ each time, because the generator is
 randomized.
 
+**Tasks and payouts**
+
 1. **Launch.** The screen shows `Day 1`,
-   `Imperial Tribute Due: 7 days (30 Materials)`, `Speed: Slow (paused)`, Slow
-   disabled, and the Resources tab with 50, 30 and 20.
+   `Imperial Tribute Due: 7 days (30 Materials)`, `Population: 4,000`,
+   `Food: 4 Biologics eaten each day`, `Speed: Slow (paused)`, Slow disabled, and the
+   Resources tab with 50, 30 and 20.
 2. **Press Fast, then Slow.** The indicator says `Speed: Fast (paused)` and then
    `Speed: Slow (paused)`, and the disabled button changes with it. The day does
    not change.
-3. **Open Tasks.** There are four tasks at 0.0%. Both boxes are empty.
+3. **Open Tasks.** There are three tasks at 0.0%: Foundry Quota, Hydroponics Harvest and
+   the audit. The first two have a `Pays:` line. Both boxes are empty.
 4. **Assign.** Choose `Courtier Illyana` and `Test Action: Administrative Audit`
    and press Assign. The message says
    `Courtier Illyana assigned to Test Action: Administrative Audit`. Close it. The
    audit now has the line `Assigned to: Courtier Illyana`.
-5. **Press Play.** The button now says `Pause`, the indicator says `Speed: Slow`,
-   and Slow is disabled.
-6. **Watch.** Every 2 seconds the day goes up by one and the audit gains 20.0%. On
-   `Day 5` the tribute line gets its `[!]` mark.
-7. **After five ticks,** on `Day 6`, the audit leaves the list. Press Pause. If
-   you are late and more days pass, the next step still holds.
-8. **Open Events Log.** It has the six lines listed in T28, ending with
-   `Day 6: Task 'Test Action: Administrative Audit' completed!`. Lines about
-   random events may come between or after them.
-9. **Open Subordinates.** `Courtier Illyana` no longer has a "Working on" part.
-10. **Tribute.** Press Single Tick until `Day 7`: the line says `1 day`. Press it
-    again: the tribute is paid and the line says `30 days`.
-11. **Read the log.** Assign all three subordinates, press Fast and Play, and open
-    Events Log. When the text fills the tab, scroll up: it stays still while the
-    day goes on. Scroll to the end: it follows again.
-12. **New Game.** While it runs at Fast, press New Game and Yes. It is `Day 1`,
+5. **Two on one task.** Assign `Administrator Vex` to `Foundry Quota`, and then
+   `Strategos Korrath`. It now has the line
+   `Assigned to: Administrator Vex, Strategos Korrath`.
+6. **Press Play.** The button now says `Pause`, the indicator says `Speed: Slow`,
+   and Slow is disabled. Every 2 seconds the day goes up by one and the audit gains
+   20.0%.
+7. **Payout.** After a few days Foundry Quota is back at 0.0% with nobody assigned. Press
+   Pause and open Events Log: a line ends in
+   `Task 'Foundry Quota' completed! +12 Materials.` On Subordinates, Vex and Korrath have
+   no "Working on" part.
+8. **Again.** Go back to Tasks. The boxes still show Korrath and Foundry Quota. Press
+   Assign once: Korrath is on it again, alone.
+9. **The audit.** Press Single Tick until `Day 6`. The audit leaves the list, and the log
+   has `Day 6: Task 'Test Action: Administrative Audit' completed!`.
+10. **Tribute.** Press Single Tick until `Day 7`: the line has its `[!]` mark and says
+    `1 day`. Press it again: the tribute is paid and the line says
+    `10 days (40 Materials)`.
+11. **Read the log.** Assign whoever is free, press Play, and open Events Log. When the
+    text fills the tab, scroll up: it stays still while the day goes on. Scroll to the
+    end: it follows again.
+12. **New Game.** Press Fast. While it runs, press New Game and Yes. It is `Day 1`,
     `Speed: Slow (paused)`, and the log is empty.
 
-**The alert and the end of the game** do not come up in ordinary play with today's
-numbers (open question 7). To see them, change `amount` from 30 to 100 in
-`scripts/sim/imperial_tribute.gd` on your own copy, and undo it afterwards.
+**Famine: assign nobody**
 
-13. **Alert.** Press Play. On `Day 5` the clock pauses and the `Low Materials`
-    message names 3 days, 100 Materials and the amount you hold. Close it and
-    press Play. It does not come back.
-14. **Game over.** On `Day 8` the clock stops and the `Game Over` message appears.
-    Close it. Only New Game, the tabs, the lists and the two boxes respond. The
-    last line of the log is the missed tribute.
-15. **New Game,** then Yes. It is `Day 1`, and all the controls work.
-16. **Overlap.** Press Play, then New Game, and leave the question open past
-    `Day 5`. The day stops there. Answer No: the `Low Materials` message appears.
+13. **Hunger.** Press Single Tick until the status shows
+    `[!] Hungry Days in a Row: 1 of 3`. This usually takes until about Day 14. No message
+    appears, the tabs do not move, and the log says that the city went hungry. (In about
+    2 games in 100 the `Low Materials` message comes on Day 15. Close it and go on.)
+14. **Famine behind a window.** Press Single Tick once more: `2 of 3`. Press Play, then
+    New Game, and leave the question open. After one more day the clock stops at `3 of 3`.
+    Answer No: the message says `The city starved.`
+15. **Game over.** Close it. Only New Game, the tabs, the lists and the two boxes
+    respond. The last line of the log is the famine.
+16. **New Game,** then Yes. It is `Day 1`, the hunger line is empty, and all the controls
+    work.
+
+**A failed tribute: grow food and make no Materials**
+
+17. **Harvest only.** On Subordinates, find the one with the best Logistics dice. Assign
+    that one to `Hydroponics Harvest`, and again after each payout. Nobody works on
+    Foundry Quota. Use Slow, or Single Tick.
+18. **Alert.** On Day 25, or in some games Day 15, the clock pauses and the
+    `Low Materials` message names 3 days, the amount due and the Materials you hold. Close
+    it and press Play. It does not come back before that tribute.
+19. **Game over.** Three days later the tribute cannot be paid, unless Materials caught up
+    in time. The message says `The Imperial tribute was not paid.`, and the last line of
+    the log is the missed tribute.
+
+In 1,000 seeded games played as in steps 13 to 15, all ended in famine, between Day 9 and
+Day 18 and half of them by Day 16. In 1,000 played as in steps 17 to 19, with the task
+assigned again on the day of each payout, 995 brought the alert and ended in a missed
+tribute, 988 of them on Day 28 and the other 7 on Day 18.
 
 ## Open questions
 
@@ -1039,8 +1416,8 @@ Each has a default, so none of them blocks the builder.
 2. **Should the clock stop while an assignment message or the New Game question is
    open?** The prototype has no code to stop it, but this was read from the code,
    not watched on a real message window. Default: it keeps running.
-3. **Should a finished task be cleared from the task box?** Default: no, as in the
-   prototype. Assigning it is refused.
+3. **Should a finished audit be cleared from the task box?** Default: no, as in the
+   prototype. Assigning it is refused. A paying task never leaves the list.
 4. **Is the plain text in place of emoji acceptable?** Default: `[!]`,
    `(fulfilled)` and `(not fulfilled)`.
 5. **Names.** The file, class, method, signal and node names under "Parts that
@@ -1048,14 +1425,24 @@ Each has a default, so none of them blocks the builder.
 6. **Should New Game go back to Slow, or keep the last speed?** The decision says
    that a new game starts with Slow chosen, which is read here as covering New
    Game as well as launch. Default: back to Slow.
-7. **Should the alert and the end of the game be reachable now?** In 1,000
-   simulated games of 187 ticks, with nobody assigned, neither ever happened: 50
-   Materials at the start and about 2 more each day are more than the tribute
-   takes. Default: leave the numbers alone, because Stage Q rules out balance
-   changes.
+7. **Are the texts of the new status lines right?** The roadmap asks for
+   population and food on screen, but gives no words. Default: `Population: 4,000`,
+   `Food: 4 Biologics eaten each day` and `[!] Hungry Days in a Row: 1 of 3`.
 8. **Is a disabled button the right mark for the chosen speed while paused?**
    Default: yes, the same as while running.
-9. **Are the texts of the two new messages right?** Default: as in M13 and M14.
+9. **Are the texts of the alert and the two game-over messages right?** Default: as in
+   M13 and M14.
 10. **Should a message wait while another window is open?** Default: yes, and it is
     thrown away if New Game is confirmed first (M15). A player who answers Yes
     then never sees that the old game had ended.
+11. **Should a task show its payout, and in what words?** Default: yes, on its own line,
+    `Pays: 12 Materials`.
+12. **Should the alert appear on the day the city starves?** Default: no. The game is
+    over, so only the game-over message appears.
+13. **Should one press assign everyone who was on a task before the payout?** With
+    several workers the player presses once for each. Default: one press, one
+    subordinate.
+14. **Should the space of the hunger line be kept while the city is fed?** Default: yes,
+    so that the tabs do not move when it appears.
+15. **Should other numbers have a comma between thousands?** Default: no, only the
+    population.
