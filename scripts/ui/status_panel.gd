@@ -10,6 +10,7 @@ const WARNING_DAYS := 3
 func refresh(game: GameState) -> void:
 	var days := game.tribute.days_until_due
 	var mark := "[!] " if days <= WARNING_DAYS else ""
+	var unit := "day" if days == 1 else "days"
 	get_node("%DayLabel").text = "Day %d" % game.day
-	get_node("%TributeLabel").text = "%sImperial Tribute Due: %d days (%d Materials)" % [
-		mark, days, game.tribute.amount]
+	get_node("%TributeLabel").text = "%sImperial Tribute Due: %d %s (%d Materials)" % [
+		mark, days, unit, game.tribute.amount]
