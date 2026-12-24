@@ -1,5 +1,5 @@
 extends RefCounted
-## Test T11 from hub/specs/main-screen.md, under "Status" (rule M2).
+## Tests T11 and T36 from hub/specs/main-screen.md, under "Status" (rule M2).
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const PANEL := preload("res://scenes/ui/status_panel.tscn")
@@ -12,7 +12,28 @@ const T11_ROWS := [
 	[6, 2, 30, "Day 6", "[!] Imperial Tribute Due: 2 days (30 Materials)"],
 	[7, 1, 30, "Day 7", "[!] Imperial Tribute Due: 1 day (30 Materials)"],
 	[8, 0, 30, "Day 8", "[!] Imperial Tribute Due: 0 days (30 Materials)"],
-	[8, 30, 45, "Day 8", "Imperial Tribute Due: 30 days (45 Materials)"],
+	[8, 10, 40, "Day 8", "Imperial Tribute Due: 10 days (40 Materials)"],
+]
+
+## T36, step 1: the population, food and hunger texts of a new game.
+const T36_NEW_GAME := ["Population: 4,000", "Food: 4 Biologics eaten each day", ""]
+## T36, step 2: Biologics before the meal, hungry days after it, hunger text.
+const T36_MEALS := [
+	[0, 1, "[!] Hungry Days in a Row: 1 of 3"],
+	[3, 2, "[!] Hungry Days in a Row: 2 of 3"],
+	[4, 0, ""],
+	[5, 0, ""],
+	[0, 1, "[!] Hungry Days in a Row: 1 of 3"],
+	[1, 2, "[!] Hungry Days in a Row: 2 of 3"],
+	[2, 3, "[!] Hungry Days in a Row: 3 of 3"],
+]
+## T36, step 3: size, population text, food text.
+const T36_SIZES := [
+	[0, "Population: 0", "Food: 0 Biologics eaten each day"],
+	[999, "Population: 999", "Food: 0 Biologics eaten each day"],
+	[1000, "Population: 1,000", "Food: 1 Biologics eaten each day"],
+	[12000, "Population: 12,000", "Food: 12 Biologics eaten each day"],
+	[1234567, "Population: 1,234,567", "Food: 1234 Biologics eaten each day"],
 ]
 
 
@@ -28,7 +49,7 @@ func _set_row(game: GameState, row: Array) -> void:
 	game.tribute.amount = row[2]
 
 
-## Compares the whole text of both labels. Returns "" or a message.
+## Compares the whole text of the day and tribute labels. Returns "" or a message.
 func _check_texts(panel: Control, label: String, day_text: String, tribute_text: String) -> String:
 	var got: String = panel.get_node("%DayLabel").text
 	if got != day_text:
@@ -96,3 +117,62 @@ func test_t11_refresh_changes_nothing() -> String:
 			error = "T11/M2 (day %d, %d days left): refresh changed rng.state" % [row[0], row[1]]
 	panel.free()
 	return error
+
+
+## Everything T36 says a refresh must leave alone.
+func _population_state(game: GameState) -> Array:
+	return [game.population.size, game.population.hungry_days, game.population.starved,
+		game.resources.materials, game.resources.biologics, game.resources.minerals, game.rng.state]
+
+
+## Refreshes, and compares the population, food and hunger texts with these.
+## Also checks that the refresh changed nothing. Returns "" or a message.
+func _refresh_and_check(panel: Control, game: GameState, label: String, expected: Array) -> String:
+	var before := _population_state(game)
+	panel.refresh(game)
+	var after := _population_state(game)
+	if after != before:
+		return "%s: refresh changed the game from %s to %s" % [label, before, after]
+	var got := ["%PopulationLabel", "%FoodLabel", "%HungerLabel"].map(
+		func(path: String) -> String: return panel.get_node(path).text)
+	if got != expected:
+		return "%s: expected %s, got %s" % [label, expected, got]
+	# An empty line must keep its place.
+	if not panel.get_node("%HungerLabel").visible:
+		return "%s: the hunger label is hidden" % label
+	return ""
+
+
+## One panel and one game go through all three steps.
+func test_t36_population_food_and_hunger() -> String:
+	var panel: Control = PANEL.instantiate()
+	var game := _new_game()
+	var errors := [_refresh_and_check(panel, game, "T36 (new game)", T36_NEW_GAME)]
+	for i in T36_MEALS.size():
+		var row: Array = T36_MEALS[i]
+		var label := "T36 (meal %d, %d Biologics)" % [i + 1, row[0]]
+		game.resources.biologics = row[0]
+		game.population.eat(game.resources, 2)
+		if game.population.hungry_days != row[1]:
+			errors.append("%s: expected %d hungry days, got %d" % [
+				label, row[1], game.population.hungry_days])
+		errors.append(_refresh_and_check(panel, game, label,
+			[T36_NEW_GAME[0], T36_NEW_GAME[1], row[2]]))
+	for row in T36_SIZES:
+		game.population.size = row[0]
+		# The hunger line stays as the last meal left it.
+		errors.append(_refresh_and_check(panel, game, "T36 (size %d)" % row[0],
+			[row[1], row[2], T36_MEALS[-1][2]]))
+	panel.free()
+	for error in errors:
+		if error != "":
+			return error
+	return ""
+
+
+func test_m2_order_of_the_lines() -> String:
+	var panel: Control = PANEL.instantiate()
+	var got := panel.get_children().map(func(node: Node) -> String: return node.name)
+	panel.free()
+	var expected := ["DayLabel", "TributeLabel", "PopulationLabel", "FoodLabel", "HungerLabel"]
+	return "" if got == expected else "M2 order: expected %s, got %s" % [expected, got]

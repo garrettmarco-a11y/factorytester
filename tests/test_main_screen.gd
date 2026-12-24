@@ -1,5 +1,5 @@
 extends RefCounted
-## Tests T24 to T28 and T30 to T35 from hub/specs/main-screen.md, under "Main
+## Tests T24 to T28, T30 to T35 and T38 to T44 from hub/specs/main-screen.md, under "Main
 ## screen" (rules M1, M3, M5, M9 and M11 to M15).
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
@@ -9,8 +9,10 @@ const THEME := preload("res://scenes/ui/theme.tres")
 const AUDIT := "Test Action: Administrative Audit"
 ## Places in the boxes of a new game.
 const VEX_INDEX := 0
+const KORRATH_INDEX := 1
 const ILLYANA_INDEX := 2
 const QUOTA_INDEX := 0
+const HARVEST_INDEX := 1
 const AUDIT_INDEX := 2
 const TASKS_TAB_INDEX := 2
 
@@ -23,12 +25,24 @@ const VEX_ASSIGNED := ["Assignment", "Administrator Vex assigned to Foundry Quot
 const NO_MESSAGE := ["", ""]
 const GAME_OVER := ["Game Over",
 	"The Imperial tribute was not paid. The game is over. Press New Game to play again."]
+const FAMINE := ["Game Over",
+	"The city starved. The game is over. Press New Game to play again."]
 const ALERT_29 := ["Low Materials",
 	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 29."]
 const ALERT_6 := ["Low Materials",
 	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 6."]
 const ALERT_18_OF_40 := ["Low Materials",
 	"The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 18."]
+const ALERT_39_OF_40 := ["Low Materials",
+	"The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 39."]
+
+## The lines of the status panel, from top to bottom.
+const STATUS_LABELS := ["%DayLabel", "%TributeLabel", "%PopulationLabel", "%FoodLabel", "%HungerLabel"]
+## The population and food lines, which never change in these tests.
+const POPULATION_LINES := ["Population: 4,000", "Food: 4 Biologics eaten each day"]
+const HUNGER_1 := "[!] Hungry Days in a Row: 1 of 3"
+const HUNGER_2 := "[!] Hungry Days in a Row: 2 of 3"
+const HUNGER_3 := "[!] Hungry Days in a Row: 3 of 3"
 
 ## What _clock_controls gives in each state.
 const SLOW_PAUSED := ["Play", "Speed: Slow (paused)", true, false, false]
@@ -87,6 +101,16 @@ func _day(screen: Control) -> String:
 
 func _tribute(screen: Control) -> String:
 	return _panel_node(screen, "%StatusPanel", "%TributeLabel").text
+
+
+func _hunger(screen: Control) -> String:
+	return _panel_node(screen, "%StatusPanel", "%HungerLabel").text
+
+
+## All five status lines.
+func _status(screen: Control) -> Array:
+	return STATUS_LABELS.map(
+		func(label: String) -> String: return _panel_node(screen, "%StatusPanel", label).text)
 
 
 func _resources(screen: Control) -> Array:
@@ -162,6 +186,7 @@ func test_t24_launch() -> String:
 		_expect("T24 open tab", tabs.current_tab, 0),
 		_expect("T24 day", _day(screen), "Day 1"),
 		_expect("T24 tribute", _tribute(screen), "Imperial Tribute Due: 7 days (30 Materials)"),
+		_expect("T24 population, food and hunger", _status(screen).slice(2), POPULATION_LINES + [""]),
 		_expect("T24 clock controls", _clock_controls(screen),
 			["Play", "Speed: Slow (paused)", true, false, false]),
 		_expect("T24 resources", _resources(screen),
@@ -394,9 +419,10 @@ func test_t28_walkthrough() -> String:
 		screen._process(2.0)
 		var row: Array = rows[i]
 		errors.append(_expect("T28 call %d" % (i + 1),
-			[_day(screen), _tribute(screen), _audit_progress(screen), _resources(screen)],
+			[_day(screen), _tribute(screen), _audit_progress(screen), _resources(screen),
+				_hunger(screen)],
 			[row[0], row[1], row[2],
-				["Materials: %d" % row[3], "Biologics: %d" % row[4], "Minerals: %d" % row[5]]]))
+				["Materials: %d" % row[3], "Biologics: %d" % row[4], "Minerals: %d" % row[5]], ""]))
 
 	errors.append(_expect("T28 log", _log_text(screen), "\n".join([
 		"Day 2: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
@@ -588,6 +614,7 @@ func test_t32_game_over() -> String:
 		_expect("T32 tribute", _tribute(screen), "[!] Imperial Tribute Due: 0 days (30 Materials)"),
 		_expect("T32 resources", _resources(screen),
 			["Materials: 12", "Biologics: 12", "Minerals: 27"]),
+		_expect("T32 hunger", _hunger(screen), ""),
 		_expect("T32 message", _message(screen), GAME_OVER),
 		_expect("T32 clock controls", _clock_controls(screen), ALL_BLOCKED),
 		_expect("T32 other buttons", _other_buttons(screen), [true, true, true, false]),
@@ -611,15 +638,16 @@ func test_t32_game_over() -> String:
 ## Everything a blocked press could wrongly change, as one value.
 func _blocked_state(screen: Control) -> Array:
 	var game: GameState = screen.game
-	return [_day(screen), _tribute(screen), _resources(screen), _log_text(screen),
+	return [_status(screen), _resources(screen), _log_text(screen),
 		_entries(screen, "%SubordinatesTab"), _entries(screen, "%TasksTab"),
 		_clock_controls(screen), _other_buttons(screen),
 		game.day, game.resources.materials, game.resources.biologics, game.resources.minerals,
+		game.population.size, game.population.hungry_days, game.population.starved,
 		game.events_log.duplicate(), game.rng.state, screen.clock.speed, screen.clock.running,
 		_message(screen)]
 
 
-## T33, going on from T32. Adds what went wrong to errors.
+## The steps of T33, going on from a game that is over (T32 or T40). Adds what went wrong to errors.
 func _press_blocked_controls(screen: Control, errors: Array) -> void:
 	_choose(screen, "%SubordinateBox", VEX_INDEX)
 	_choose(screen, "%TaskBox", QUOTA_INDEX)
@@ -748,6 +776,25 @@ func test_t35_new_game_throws_the_alert_away() -> String:
 	return error
 
 
+func test_t35_famine_behind_the_question() -> String:
+	var screen := _new_screen()
+	var errors := []
+	var question: ConfirmationDialog = screen.get_node("%NewGameDialog")
+	screen.game.resources.biologics = 0
+	_clear_message(screen)
+	for i in 2:
+		_press(screen, "%TickButton")
+	question.visible = true
+	_press(screen, "%TickButton")
+	errors.append(_expect("T35 famine, question open", [_message(screen), _day(screen)],
+		[NO_MESSAGE, "Day 4"]))
+	question.visible = false
+	screen.show_waiting_message()
+	errors.append(_expect("T35 famine, question closed", _message(screen), FAMINE))
+	screen.free()
+	return _first_error(errors)
+
+
 ## M15: several waiting messages come one at a time, oldest first.
 func test_m15_oldest_first() -> String:
 	var screen := _screen_before_the_alert()
@@ -777,4 +824,275 @@ func test_m15_dialogs_are_connected_deferred() -> String:
 		).map(func(connection: Dictionary) -> int: return connection.flags & CONNECT_DEFERRED)
 		errors.append(_expect("M15 connection of " + path, flags, [CONNECT_DEFERRED]))
 	screen.free()
+	return _first_error(errors)
+
+
+func _resource_texts(materials: int, biologics: int, minerals: int) -> Array:
+	return ["Materials: %d" % materials, "Biologics: %d" % biologics, "Minerals: %d" % minerals]
+
+
+## The entries of the Tasks tab in a new game, but with this progress text and
+## this "Assigned to" line in the entry at this place.
+func _tasks_with(screen: Control, index: int, progress: String, assigned: String) -> Array:
+	var entries := _new_tasks(screen)
+	entries[index][1] = progress
+	entries[index].insert(3, assigned)
+	return entries
+
+
+func test_t38_payout_and_the_same_pair_again() -> String:
+	var screen := _new_screen()
+	var errors := []
+	var vex := "Assigned to: Administrator Vex"
+	var state := func() -> Array:
+		return [_day(screen), _entries(screen, "%TasksTab"), _resources(screen), _message(screen)]
+	_choose(screen, "%SubordinateBox", VEX_INDEX)
+	_choose(screen, "%TaskBox", QUOTA_INDEX)
+	errors.append(_expect("T38 assign", _assign(screen), VEX_ASSIGNED))
+	_clear_message(screen)
+
+	_press(screen, "%TickButton")
+	errors.append(_expect("T38 Day 2", state.call(), ["Day 2",
+		_tasks_with(screen, QUOTA_INDEX, "7/15 (46.7%)", vex), _resource_texts(51, 28, 20), NO_MESSAGE]))
+	_press(screen, "%TickButton")
+	errors.append(_expect("T38 Day 3", state.call(), ["Day 3",
+		_tasks_with(screen, QUOTA_INDEX, "12/15 (80.0%)", vex), _resource_texts(52, 25, 21), NO_MESSAGE]))
+	_press(screen, "%TickButton")
+	errors.append(_expect("T38 Day 4", state.call(),
+		["Day 4", _new_tasks(screen), _resource_texts(67, 22, 21), NO_MESSAGE]))
+	var log_lines := [
+		"Day 2: Administrator Vex made 7 progress on Foundry Quota",
+		"Day 3: Administrator Vex made 5 progress on Foundry Quota",
+		"Day 4: Administrator Vex made 6 progress on Foundry Quota",
+		"Day 4: Task 'Foundry Quota' completed! +12 Materials.",
+	]
+	errors.append_array([
+		_expect("T38 everyone is free", _entries(screen, "%SubordinatesTab"), NEW_SUBORDINATES),
+		_expect("T38 choices", _choices(screen), ["Administrator Vex", "Foundry Quota"]),
+		_expect("T38 log", _log_text(screen), "\n".join(log_lines)),
+		_expect("T38 assign again", _assign(screen), VEX_ASSIGNED),
+		_expect("T38 assigned again", _entries(screen, "%TasksTab"),
+			_tasks_with(screen, QUOTA_INDEX, "0/15 (0.0%)", vex)),
+	])
+	_clear_message(screen)
+
+	_press(screen, "%TickButton")
+	errors.append(_expect("T38 Day 5", [_day(screen), _entries(screen, "%TasksTab"), _message(screen)],
+		["Day 5", _tasks_with(screen, QUOTA_INDEX, "12/15 (80.0%)", vex), NO_MESSAGE]))
+	_press(screen, "%TickButton")
+	errors.append(_expect("T38 Day 6", state.call(),
+		["Day 6", _new_tasks(screen), _resource_texts(81, 17, 23), NO_MESSAGE]))
+	log_lines.append_array([
+		"Day 5: Administrator Vex made 12 progress on Foundry Quota",
+		"Day 6: Administrator Vex made 10 progress on Foundry Quota",
+		"Day 6: Task 'Foundry Quota' completed! +12 Materials.",
+	])
+	errors.append(_expect("T38 log at the end", _log_text(screen), "\n".join(log_lines)))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t39_three_subordinates_on_one_task() -> String:
+	var screen := _new_screen()
+	var errors := []
+	_choose(screen, "%TaskBox", QUOTA_INDEX)
+	for row in [[KORRATH_INDEX, "Strategos Korrath"], [ILLYANA_INDEX, "Courtier Illyana"],
+			[VEX_INDEX, "Administrator Vex"]]:
+		_choose(screen, "%SubordinateBox", row[0])
+		errors.append(_expect("T39 assign " + row[1], _assign(screen),
+			["Assignment", row[1] + " assigned to Foundry Quota"]))
+	errors.append_array([
+		_expect("T39 tasks", _entries(screen, "%TasksTab"), _tasks_with(screen, QUOTA_INDEX,
+			"0/15 (0.0%)", "Assigned to: Strategos Korrath, Courtier Illyana, Administrator Vex")),
+		_expect("T39 all three are working",
+			_entries(screen, "%SubordinatesTab").map(func(entry: Array) -> String: return entry[0]),
+			["Administrator Vex (Working on: Foundry Quota)",
+			"Strategos Korrath (Working on: Foundry Quota)",
+			"Courtier Illyana (Working on: Foundry Quota)"]),
+	])
+	_clear_message(screen)
+
+	_press(screen, "%TickButton")
+	errors.append_array([
+		_expect("T39 the payout", [_day(screen), _resources(screen), _message(screen)],
+			["Day 2", _resource_texts(63, 28, 21), NO_MESSAGE]),
+		_expect("T39 tasks after the payout", _entries(screen, "%TasksTab"), _new_tasks(screen)),
+		_expect("T39 everyone is free", _entries(screen, "%SubordinatesTab"), NEW_SUBORDINATES),
+		_expect("T39 log", _log_text(screen), "\n".join([
+			"Day 2: Strategos Korrath made 4 progress on Foundry Quota",
+			"Day 2: Courtier Illyana made 14 progress on Foundry Quota",
+			"Day 2: Task 'Foundry Quota' completed! +12 Materials.",
+		])),
+		_expect("T39 assign again", _assign(screen), VEX_ASSIGNED),
+		_expect("T39 Vex alone", _entries(screen, "%TasksTab"),
+			_tasks_with(screen, QUOTA_INDEX, "0/15 (0.0%)", "Assigned to: Administrator Vex")),
+	])
+	screen.free()
+	return _first_error(errors)
+
+
+## The steps of T40 up to the famine. Adds what went wrong to errors.
+func _play_to_famine(errors: Array) -> Control:
+	var screen := _new_screen()
+	_clear_message(screen)
+	_press(screen, "%PlayPauseButton")
+	for i in 9:
+		screen._process(2.0)
+		errors.append(_expect("T40 call %d" % (i + 1), [_day(screen), _hunger(screen), _message(screen)],
+			["Day %d" % (i + 2), "", NO_MESSAGE]))
+	var rows := [
+		["Day 11", "", _resource_texts(37, 0, 32), NO_MESSAGE, SLOW_RUNNING],
+		["Day 12", HUNGER_1, _resource_texts(38, 0, 34), NO_MESSAGE, SLOW_RUNNING],
+		["Day 13", HUNGER_2, _resource_texts(40, 0, 36), NO_MESSAGE, SLOW_RUNNING],
+		["Day 14", HUNGER_3, _resource_texts(42, 0, 37), FAMINE, ALL_BLOCKED],
+	]
+	for row in rows:
+		screen._process(2.0)
+		errors.append(_expect("T40 " + row[0], [_day(screen), _hunger(screen), _resources(screen),
+			_message(screen), _clock_controls(screen)], row))
+	return screen
+
+
+func test_t40_game_over_by_famine() -> String:
+	var errors := []
+	var screen := _play_to_famine(errors)
+	errors.append_array([
+		_expect("T40 status", _status(screen),
+			["Day 14", "Imperial Tribute Due: 4 days (40 Materials)"] + POPULATION_LINES + [HUNGER_3]),
+		_expect("T40 other buttons", _other_buttons(screen), [true, true, true, false]),
+		_expect("T40 log", _log_text(screen), "\n".join([
+			"Day 8: Imperial tribute of 30 Materials paid.",
+			"Day 11: Food riots in the lower sectors - biologics consumed.",
+			"Day 12: The city went hungry. It needed 4 Biologics and had 1.",
+			"Day 13: The city went hungry. It needed 4 Biologics and had 2.",
+			"Day 14: The city went hungry. It needed 4 Biologics and had 2.",
+			"Day 14: FAMINE: The city has starved.",
+		])),
+	])
+	_clear_message(screen)
+	screen.show_waiting_message()
+	errors.append(_expect("T40 only one message", _message(screen), NO_MESSAGE))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t41_blocked_controls_and_new_game_after_famine() -> String:
+	var errors := []
+	var screen := _play_to_famine(errors)
+	_press_blocked_controls(screen, errors)
+	var dialog: ConfirmationDialog = screen.get_node("%NewGameDialog")
+
+	_press(screen, "%NewGameButton")
+	dialog.canceled.emit()
+	errors.append(_expect("T41 No", [_day(screen), _clock_controls(screen), _other_buttons(screen)],
+		["Day 14", ALL_BLOCKED, [true, true, true, false]]))
+
+	_press(screen, "%NewGameButton")
+	dialog.confirmed.emit()
+	screen.show_waiting_message()
+	errors.append_array([
+		_expect("T41 Yes, status", _status(screen),
+			["Day 1", "Imperial Tribute Due: 7 days (30 Materials)"] + POPULATION_LINES + [""]),
+		_expect("T41 Yes, resources", _resources(screen), _resource_texts(50, 30, 20)),
+		_expect("T41 Yes, log", _log_text(screen), ""),
+		_expect("T41 Yes, tasks", _entries(screen, "%TasksTab"), _new_tasks(screen)),
+		_expect("T41 Yes, clock controls", _clock_controls(screen), SLOW_PAUSED),
+		_expect("T41 Yes, other buttons", _other_buttons(screen), [false, false, false, false]),
+		_expect("T41 Yes, no message", _message(screen), NO_MESSAGE),
+		_expect("T41 Assign", _assign(screen), VEX_ASSIGNED),
+	])
+	_press(screen, "%PlayPauseButton")
+	screen._process(2.0)
+	errors.append(_expect("T41 Play", _day(screen), "Day 2"))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t42_a_full_meal_clears_the_hunger_line() -> String:
+	var screen := _new_screen()
+	var errors := []
+	for i in 10:
+		_press(screen, "%TickButton")
+	errors.append(_expect("T42 before", _day(screen), "Day 11"))
+	_choose(screen, "%SubordinateBox", VEX_INDEX)
+	_choose(screen, "%TaskBox", HARVEST_INDEX)
+	errors.append(_expect("T42 assign", _assign(screen),
+		["Assignment", "Administrator Vex assigned to Hydroponics Harvest"]))
+	_clear_message(screen)
+	var rows := [
+		["Day 12", HUNGER_1, "6/15 (40.0%)", _resource_texts(40, 0, 34), NO_MESSAGE],
+		["Day 13", "", "0/15 (0.0%)", _resource_texts(41, 9, 35), NO_MESSAGE],
+	]
+	for row in rows:
+		_press(screen, "%TickButton")
+		errors.append(_expect("T42 " + row[0], [_day(screen), _hunger(screen),
+			_entries(screen, "%TasksTab")[HARVEST_INDEX][1], _resources(screen), _message(screen)], row))
+	errors.append(_expect("T42 end of the log", Array(_log_text(screen).split("\n")).slice(-4), [
+		"Day 12: Administrator Vex made 6 progress on Hydroponics Harvest",
+		"Day 12: The city went hungry. It needed 4 Biologics and had 1.",
+		"Day 13: Administrator Vex made 9 progress on Hydroponics Harvest",
+		"Day 13: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+	]))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t43_alert_for_the_second_tribute() -> String:
+	var errors := []
+	# Each row: Materials at the start, whether Play is used, Materials after the
+	# last tick, the message, and the clock controls.
+	var rows := [
+		[44, true, 39, ALERT_39_OF_40, SLOW_PAUSED],
+		[44, false, 39, ALERT_39_OF_40, SLOW_PAUSED],
+		[45, true, 40, NO_MESSAGE, SLOW_RUNNING],
+		[45, false, 40, NO_MESSAGE, SLOW_PAUSED],
+	]
+	for row in rows:
+		var label := "T43 %d Materials, %s" % [row[0], "Play" if row[1] else "Single Tick"]
+		var screen := _screen_with_materials(row[0])
+		screen.game.resources.biologics = 1000
+		if row[1]:
+			_press(screen, "%PlayPauseButton")
+		for i in 14:
+			if row[1]:
+				screen._process(2.0)
+			else:
+				_press(screen, "%TickButton")
+			if i < 13:
+				errors.append(_expect("%s, tick %d" % [label, i + 1],
+					[_day(screen), _message(screen)], ["Day %d" % (i + 2), NO_MESSAGE]))
+		errors.append(_expect(label, [_day(screen), _tribute(screen), _resources(screen)[0],
+			_message(screen), _clock_controls(screen)],
+			["Day 15", "[!] Imperial Tribute Due: 3 days (40 Materials)", "Materials: %d" % row[2],
+			row[3], row[4]]))
+		screen.free()
+	return _first_error(errors)
+
+
+func test_t44_famine_on_a_day_with_something_else() -> String:
+	var errors := []
+	# Each row: days until due before the tick, the tribute line after it, and
+	# whether the simulation says that the alert is due.
+	var rows := [
+		[4, "[!] Imperial Tribute Due: 3 days (30 Materials)", true],
+		[1, "[!] Imperial Tribute Due: 0 days (30 Materials)", false],
+	]
+	for row in rows:
+		var label := "T44 %d days before" % row[0]
+		var screen := _screen_with_materials(0)
+		var game: GameState = screen.game
+		game.population.hungry_days = 2
+		game.resources.biologics = 0
+		game.tribute.days_until_due = row[0]
+		_press(screen, "%TickButton")
+		errors.append_array([
+			_expect(label, [_day(screen), _tribute(screen), _message(screen)], ["Day 2", row[1], FAMINE]),
+			_expect(label + ", alert due", game.tribute.is_low_materials_alert(game.resources), row[2]),
+			_expect(label + ", tribute lines in the log", game.events_log.filter(
+				func(line: String) -> bool: return line.containsn("tribute")), []),
+		])
+		_clear_message(screen)
+		screen.show_waiting_message()
+		errors.append(_expect(label + ", no second message", _message(screen), NO_MESSAGE))
+		screen.free()
 	return _first_error(errors)
