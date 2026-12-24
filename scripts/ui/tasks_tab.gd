@@ -70,8 +70,14 @@ func _make_entry(task: SimTask, subordinates: Array[Subordinate]) -> Control:
 	_add_label(progress_row, "%d/%d (%.1f%%)" % [
 		task.progress, task.required_progress, task.completion_percentage])
 
-	if task.assigned_subordinate != "":
-		_add_label(entry, "Assigned to: " + _subordinate_display_name(task.assigned_subordinate, subordinates))
+	if task.is_paying:
+		_add_label(entry, "Pays: %d %s" % [
+			task.payout_amount, ResourceStockpile.type_name(task.payout_type)])
+	if not task.assigned_subordinates.is_empty():
+		var names: Array[String] = []
+		for id in task.assigned_subordinates:
+			names.append(_subordinate_display_name(id, subordinates))
+		_add_label(entry, "Assigned to: " + ", ".join(names))
 	if task.description != "":
 		_add_label(entry, "Description: " + task.description)
 	return entry

@@ -40,9 +40,12 @@ func test_t1_defaults() -> String:
 		"area": 1,
 		"progress": 0,
 		"required_progress": 10,
-		"assigned_subordinate": "",
+		"assigned_subordinates": [],
 		"description": "",
 		"duration_ticks": -1,
+		"payout_type": -1,
+		"payout_amount": 0,
+		"is_paying": false,
 	})
 
 
@@ -54,10 +57,46 @@ func test_k3_all_arguments_of_a_skill_task() -> String:
 		"area": 2,
 		"progress": 0,
 		"required_progress": 20,
-		"assigned_subordinate": "",
+		"assigned_subordinates": [],
 		"description": "Gather intelligence",
 		"duration_ticks": -1,
+		"payout_type": -1,
+		"payout_amount": 0,
+		"is_paying": false,
 	})
+
+
+func test_k3_all_arguments_of_a_paying_task() -> String:
+	var task := SimTask.new("d", "D", SECURITY, 99, "Text", 3, ResourceStockpile.ResourceType.MINERALS, 7)
+	return _check_fields("K3 paying", task, {
+		"id": "d",
+		"name": "D",
+		"area": 1,
+		"progress": 0,
+		"required_progress": 3,
+		"assigned_subordinates": [],
+		"description": "Text",
+		"duration_ticks": 3,
+		"payout_type": 2,
+		"payout_amount": 7,
+		"is_paying": true,
+	})
+
+
+## Only the amount decides it.
+func test_k1_payout_amount_makes_a_paying_task() -> String:
+	var error := _expect("K1 type without amount",
+			SimTask.new("t", "T", LOGISTICS, 10, "", -1, 0, 0).is_paying, false)
+	if error != "":
+		return error
+	return _expect("K1 amount of 1", SimTask.new("t", "T", LOGISTICS, 10, "", -1, 0, 1).is_paying, true)
+
+
+func test_k1_each_task_has_its_own_workers() -> String:
+	var first := SimTask.new("a", "A", LOGISTICS)
+	var second := SimTask.new("b", "B", LOGISTICS)
+	first.assigned_subordinates.append("agent")
+	return _expect("K1 workers of the other task", second.assigned_subordinates, [])
 
 
 func test_t2_duration_sets_the_requirement() -> String:
