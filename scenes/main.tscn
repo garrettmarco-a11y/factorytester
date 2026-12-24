@@ -108,4 +108,6 @@ cancel_button_text = "No"
 [connection signal="speed_pressed" from="Margin/Rows/TopRow/ClockPanel" to="." method="_on_clock_panel_speed_pressed"]
 [connection signal="tick_pressed" from="Margin/Rows/TopRow/ClockPanel" to="." method="_on_clock_panel_tick_pressed"]
 [connection signal="assign_requested" from="Margin/Rows/Tabs/TasksTab" to="." method="_on_tasks_tab_assign_requested"]
+[connection signal="visibility_changed" from="MessageDialog" to="." method="show_waiting_message" flags=3]
 [connection signal="confirmed" from="NewGameDialog" to="." method="_on_new_game_dialog_confirmed"]
+[connection signal="visibility_changed" from="NewGameDialog" to="." method="show_waiting_message" flags=3]
