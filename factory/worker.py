@@ -29,6 +29,8 @@ from coordinator import Coordinator, DEFAULT_DB  # noqa: E402
 from app_token import AppAuth  # noqa: E402
 
 MAKER_ROLES = ("analyst", "builder", "player")
+# How Claude Code words running out of plan usage or being rate limited.
+LIMIT_WORDS = re.compile(r"usage limit|rate limit|limit reached|out of extra usage|overloaded", re.I)
 
 
 def load_config(path=None):
@@ -196,11 +198,16 @@ class Worker:
         done = threading.Event()
 
         def beat():
-            while not done.wait(self.cfg["heartbeat_seconds"]):
-                if not Coordinator(self.c.path).heartbeat(order["id"], self.name):
-                    lost.set()
-                    proc.kill()  # a lost lease stops the work
-                    return
+            beat_db = Coordinator(self.c.path)  # sqlite connections cannot be shared between threads
+            try:
+                while not done.wait(self.cfg["heartbeat_seconds"]):
+                    beat_db.checkin(self.name, self.role)
+                    if not beat_db.heartbeat(order["id"], self.name):
+                        lost.set()
+                        proc.kill()  # a lost lease stops the work
+                        return
+            finally:
+                beat_db.db.close()
 
         threading.Thread(target=beat, daemon=True).start()
         try:
@@ -233,6 +240,10 @@ class Worker:
         ok, text, cost = self.run_session(order)
         if not ok:
             self.clean_copy(order["branch"])
+            if LIMIT_WORDS.search(text):
+                # Not the order's fault: wait for the limit to reset instead of counting a crash.
+                self.wait_seconds = self.cfg.get("limit_wait_minutes", 10) * 60
+                return "retry", "usage limit: " + text, cost
             return "crash", text, cost
         if self.role == "planner":
             return self.finish_plan(text, cost)
@@ -321,13 +332,13 @@ class Worker:
         _, after = self.git("rev-parse", "HEAD")
         if before != after:
             self.git("push", "origin", order["branch"])
-            return "crash", "branch updated from %s; waiting for its checks before merging" % base, 0.0
+            return "retry", "branch updated from %s; waiting for its checks before merging" % base, 0.0
         number = self.gh.find_pr(order["branch"])
         if not number:
             return "fail", "no open pull request for %s" % order["branch"], 0.0
         merged, out = self.gh.merge(number)
         if not merged:
-            return "crash", "GitHub did not merge #%s yet: %s" % (number, out), 0.0
+            return "retry", "GitHub did not merge #%s yet: %s" % (number, out), 0.0
         return "pass", "merged pull request #%s" % number, 0.0
 
     def preflight(self):
@@ -349,6 +360,10 @@ class Worker:
     # -- the loop ------------------------------------------------------------
     def step(self):
         """Claim and work one order. Returns the order's new state, or None if the queue had nothing."""
+        self.wait_seconds = 0
+        self.c.checkin(self.name, self.role)
+        if self.c.paused():
+            return None
         order = self.c.claim(self.name, self.role)
         if order is None:
             return None
@@ -369,7 +384,10 @@ class Worker:
             state = self.step()
             if once:
                 return state
-            if state is None or state == "queued":
+            if getattr(self, "wait_seconds", 0):
+                self.log("%s: waiting %d minutes for the usage limit to reset" % (self.name, self.wait_seconds // 60))
+                time.sleep(self.wait_seconds)
+            elif state is None or state == "queued":
                 time.sleep(self.cfg["idle_seconds"])
 
 

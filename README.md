@@ -40,7 +40,7 @@ pass or a message to fail.
 
 Everything below runs on the PC that hosts the factory. It needs Python 3,
 git, the `gh` CLI, Claude Code (`claude`), and Godot 4.8. Set `FACTORY_GODOT`
-to the Godot executable if `godot` is not on the PATH. Settings are in
+to the Godot console executable if `godot` is not on the PATH. Settings are in
 `factory/config.json`.
 
 The factory signs in to GitHub as the `gmarcofactorybot` GitHub App. Set two
@@ -53,46 +53,53 @@ python factory/app_token.py
 ```
 
 The worker gives the app's token to git and `gh` only. The Claude session is
-started without it, so a session cannot push or merge. If the two variables
-are not set, the worker falls back to whoever is logged in to `gh` on the PC.
+started without it, so a session cannot push or merge.
 
-1. Keep one clone as the factory's home. The queue lives there in `factory/state/`.
-2. Give every slot its own clone, outside the home clone:
-   ```
-   git clone https://github.com/garrettmarco-a11y/factorytester ../slots/builder-1
-   ```
-3. Submit an order:
-   ```
-   python factory/coordinator.py submit --type code --title "Add a pause menu" --body "..."
-   ```
-4. Start one worker per slot, each in its own terminal:
-   ```
-   python factory/worker.py --worker builder-1 --role builder --clone ../slots/builder-1
-   python factory/worker.py --worker verifier-1 --role verifier --clone ../slots/verifier-1 --hidden-checks ../hidden-checks
-   python factory/worker.py --worker integrator-1 --role integrator --clone ../slots/integrator-1
-   ```
-   Add `--once` to work a single order and stop.
-5. Watch the queue with `python factory/coordinator.py list`.
-
-To keep the factory going without submitting each plan by hand, run autoplan in
-its own terminal while the workers (including a planner) are running:
+### One window
 
 ```
-python factory/autoplan.py --rounds 3 --budget 20 --hours 3
+python factory/run.py --rounds 3 --budget 15 --hours 2
 ```
 
-Each time the queue runs empty it submits the next plan order. It stops after
-the given number of planning rounds, dollars or hours, when an order is blocked,
-or when the planner finds nothing left in the current stage. It then prints a
-summary and the workers go idle until you run it again.
+This starts every worker slot listed in `factory/config.json` (a planner, an
+analyst, a builder, a verifier and an integrator), shows their output together,
+and runs autoplan: each time the queue runs empty it asks the planner for the
+next round. Each slot works in its own clone in a `slots` folder beside this
+repository; missing clones are made for you.
 
-A builder's work goes to an `order/<id>` branch and a pull request into
-`factory/main`. The verifier posts its verdict as a review there. The
-integrator merges once the checks are green. Three failures block an order;
-release it with `coordinator.py unblock`.
+It stops by itself after the given number of planning rounds, dollars or hours,
+when an order is blocked, or when the planner finds nothing left in the current
+stage. On stopping, or when you press Ctrl+C, the workers finish the orders they
+hold, claim nothing new, and exit, and a summary is printed. Press Ctrl+C a
+second time to stop at once; orders in progress return to the queue.
 
-`--hidden-checks` is a folder outside the repository holding `code.md`,
-`spec.md` and so on: extra checks only the verifier is shown.
+- `--rounds 0` plans nothing and just works the queue until Ctrl+C.
+- `--hidden-checks <folder>` gives verifiers extra checks, kept outside the
+  repository as `code.md`, `spec.md` and so on, that makers never see.
+- Each worker's full output is kept in `factory/state/logs/`.
+- A worker that dies is restarted, three times at most.
+- If orders wait for a role that no worker is covering, a WARNING line says so.
+
+Do not run a second copy, or separate worker windows with the same slot names,
+at the same time.
+
+### The queue by hand
+
+```
+python factory/coordinator.py submit --type code --title "Add a pause menu" --body "..."
+python factory/coordinator.py list
+python factory/coordinator.py unblock --order 12 --note "try again"
+python factory/coordinator.py cancel --order 12
+```
+
+A maker's work goes to an `order/<id>` branch and a pull request into
+`factory/main`. The verifier's verdict is posted there as a review. The
+integrator merges once the checks are green. Three failed attempts block an
+order, and so do five crashes in a row. Running out of Claude usage is neither:
+the worker waits ten minutes and tries again.
+
+A single worker can still be run on its own, for example to debug one role:
+`python factory/worker.py --worker builder-1 --role builder --clone ../slots/builder-1 --once`
 
 ## Branch rules
 

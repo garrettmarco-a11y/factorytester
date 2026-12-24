@@ -1,0 +1,108 @@
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from coordinator import Coordinator
+from run import Factory, role_of
+
+
+class FakeProc:
+    def __init__(self, cmd, alive=True):
+        self.cmd, self.returncode, self.stdout, self.pid = cmd, None if alive else 1, iter(()), 0
+        self.killed = False
+
+    def poll(self):
+        return self.returncode
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.db = os.path.join(self.tmp, "state", "queue.db")
+        self.lines, self.started, self.alive = [], [], True
+        self.cfg = {"slots": ["planner-1", "builder-1", "verifier-1"]}
+        for slot in self.cfg["slots"]:
+            os.makedirs(os.path.join(self.tmp, "slots", slot, ".git"))
+
+    def popen(self, cmd, **kw):
+        proc = FakeProc(cmd, self.alive)
+        self.started.append(proc)
+        return proc
+
+    def factory(self, sleep=lambda s: None):
+        f = Factory(self.cfg, self.db, os.path.join(self.tmp, "slots"), log=self.lines.append,
+                    popen=self.popen, sleep=sleep)
+        f.kill = lambda proc: setattr(proc, "killed", True)
+        return f
+
+    def test_role_comes_from_the_slot_name(self):
+        self.assertEqual(role_of("builder-2"), "builder")
+
+    def test_starts_every_slot_with_its_own_clone_and_role(self):
+        f = self.factory()
+        self.assertTrue(f.start_all())
+        self.assertEqual(len(self.started), 3)
+        cmd = self.started[1].cmd
+        self.assertEqual(cmd[cmd.index("--worker") + 1], "builder-1")
+        self.assertEqual(cmd[cmd.index("--role") + 1], "builder")
+        self.assertTrue(cmd[cmd.index("--clone") + 1].endswith(os.path.join("slots", "builder-1")))
+
+    def test_a_worker_that_dies_at_once_stops_the_run(self):
+        self.alive = False
+        self.assertEqual(self.factory().run(rounds=1, budget=1, hours=1, poll_seconds=0), 1)
+        self.assertTrue(any("stopped straight away" in line for line in self.lines))
+        self.assertFalse(Coordinator(self.db).paused())
+
+    def test_a_dead_worker_is_restarted_a_few_times_only(self):
+        f = self.factory()
+        f.start_all()
+        for _ in range(6):
+            self.started[-1].returncode = 1 if self.started[-1].cmd[4] == "builder-1" else None
+            for p in self.started:
+                if p.cmd[4] == "builder-1":
+                    p.returncode = 1
+            f.check_workers()
+        builders = [p for p in self.started if p.cmd[4] == "builder-1"]
+        self.assertEqual(len(builders), 4)  # the first start and three restarts
+        self.assertTrue(any("will not be restarted" in line for line in self.lines))
+
+    def test_stop_pauses_waits_for_running_orders_then_kills(self):
+        c = Coordinator(self.db)
+        oid = c.submit("code", "x")
+        c.claim("builder-1", "builder")
+        seen = []
+
+        def sleep(seconds):
+            seen.append(c.paused())
+            if len(seen) == 3:
+                c.report(oid, "builder-1", "pass")
+
+        f = self.factory(sleep)
+        f.start_all()
+        del seen[:]
+        f.stop()
+        self.assertEqual(seen, [True, True, True])
+        self.assertTrue(all(p.killed for p in self.started))
+        self.assertFalse(c.paused())
+
+    def test_a_run_stops_at_the_round_limit_and_prints_a_summary(self):
+        c = Coordinator(self.db)
+
+        def sleep(seconds):  # stands in for the planner: finish any queued plan order
+            order = c.claim("planner-1", "planner")
+            if order:
+                c.report(order["id"], "planner-1", "pass", "no orders: nothing left")
+
+        self.assertEqual(self.factory(sleep).run(rounds=2, budget=5, hours=1, poll_seconds=0), 0)
+        text = "\n".join(self.lines)
+        self.assertIn("nothing left to plan", text)
+        self.assertIn("Autoplan stopped", text)
+        self.assertTrue(all(p.killed for p in self.started))
+
+
+if __name__ == "__main__":
+    unittest.main()

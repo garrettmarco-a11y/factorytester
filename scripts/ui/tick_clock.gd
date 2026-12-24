@@ -4,9 +4,9 @@ extends RefCounted
 ## Time comes only from advance().
 ## Spec: hub/specs/main-screen.md, rule M3
 
-enum Speed { NONE, SLOW, NORMAL, FAST }
+enum Speed { SLOW, NORMAL, FAST }
 
-## Seconds to wait before each tick. NONE has no entry: it never ticks.
+## Seconds to wait before each tick.
 const INTERVALS := {
 	Speed.SLOW: 2.0,
 	Speed.NORMAL: 1.0,
@@ -14,7 +14,7 @@ const INTERVALS := {
 }
 
 ## The chosen speed. Change it with set_speed().
-var speed: Speed = Speed.NONE
+var speed: Speed = Speed.SLOW
 ## Whether the clock is running. Change it with toggle() or stop().
 var running: bool = false
 
@@ -22,20 +22,17 @@ var running: bool = false
 var _waited := 0.0
 
 
-## Chooses a speed. A running clock keeps running and starts a new full wait,
-## except that choosing NONE pauses it.
+## Chooses a speed. A running clock keeps running and starts a new full wait.
 func set_speed(new_speed: Speed) -> void:
 	speed = new_speed
 	_waited = 0.0
-	if speed == Speed.NONE:
-		running = false
 
 
-## Plays or pauses. Does nothing while no speed is chosen.
+## Plays or pauses.
 func toggle() -> void:
 	if running:
 		stop()
-	elif speed != Speed.NONE:
+	else:
 		running = true
 
 

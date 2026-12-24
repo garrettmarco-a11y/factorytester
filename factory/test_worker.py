@@ -161,6 +161,26 @@ class WorkerTest(unittest.TestCase):
         self.assertTrue(self.order()["note"].startswith("no orders"))
         self.assertEqual(len(self.c.list()), 1)
 
+    def test_a_paused_factory_claims_nothing_but_still_checks_in(self):
+        self.c.submit("code", "x")
+        self.c.set_paused(True)
+        self.assertIsNone(self.worker("builder-1", "builder").step())
+        self.assertEqual(self.order()["state"], "queued")
+        self.assertIn("builder", self.c.active_roles())
+        self.c.set_paused(False)
+        self.assertEqual(self.worker("builder-1", "builder").step(), "queued")
+        self.assertEqual(self.order()["stage"], 1)
+
+    def test_a_usage_limit_is_a_retry_with_a_wait_not_a_crash(self):
+        self.cfg["claude"] = [sys.executable, "-c",
+                              "import json; print(json.dumps({'result': 'Claude usage limit reached. Resets at 5pm', 'is_error': True}))"]
+        self.c.submit("code", "x")
+        worker = self.worker("builder-1", "builder")
+        self.assertEqual(worker.step(), "queued")
+        o = self.order()
+        self.assertEqual((o["failures"], o["crashes"]), (0, 0))
+        self.assertEqual(worker.wait_seconds, 600)
+
     def test_a_missing_program_is_named_in_the_note(self):
         self.cfg["claude"] = ["no-such-program-xyz"]
         self.c.submit("code", "x")
