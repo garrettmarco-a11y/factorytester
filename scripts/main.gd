@@ -5,6 +5,14 @@ extends Control
 ## Spec: hub/specs/main-screen.md, rules M1, M3, M5, M9 (the messages), M11 and
 ## M13 to M15
 
+## What the game-over message says, for each way to lose.
+const GAME_OVER_TEXTS := {
+	GameState.GameOverCause.TRIBUTE:
+		"The Imperial tribute was not paid. The game is over. Press New Game to play again.",
+	GameState.GameOverCause.FAMINE:
+		"The city starved. The game is over. Press New Game to play again.",
+}
+
 var game: GameState
 var clock: TickClock
 
@@ -47,7 +55,9 @@ func show_waiting_message() -> void:
 	_open(dialog)
 
 
-## The only place that asks for the alert, so it comes once per tribute.
+## The only place that asks for the alert, so it comes once per tribute. The alert
+## can be due on the day the city starves. It is left out then, as no tribute will
+## be collected any more.
 func _tick() -> void:
 	game.advance_tick()
 	var game_over := game.is_game_over()
@@ -56,9 +66,8 @@ func _tick() -> void:
 		clock.stop()
 	_refresh()
 	if game_over:
-		_add_message("Game Over",
-			"The Imperial tribute was not paid. The game is over. Press New Game to play again.")
-	if low_materials:
+		_add_message("Game Over", GAME_OVER_TEXTS[game.game_over_cause()])
+	elif low_materials:
 		_add_message("Low Materials",
 			"The Imperial tribute is due in %d days. It needs %d Materials, and you have %d." % [
 				game.tribute.days_until_due, game.tribute.amount, game.resources.materials])
