@@ -34,6 +34,7 @@ is kept only as a record of where it came from.
 
 - **Tasks pay out and repeat.** Finishing a paying task adds its payout to the stockpile, writes a log line, frees the subordinate and resets the task to 0%, still in the list.
 - **Two paying tasks, both Logistics.** `Foundry Quota`: 15 progress, pays 12 Materials. `Hydroponics Harvest`: 15 progress, pays 12 Biologics. Any subordinate may work them, rolling Logistics dice.
+- **Several subordinates may work the same paying task** (owner, 2026-12-24). They roll in the order they were assigned and share the task's progress; all are freed when it pays. A task that does not pay still takes one subordinate.
 - **The starting task list** is those two and `Test Action: Administrative Audit`. `Improve Mining Operations`, `Security Patrol Schedule` and `Noble Relations` are left out until the stages that give them a purpose.
 - **The population eats.** Population is 4,000 and does not change in this stage. It eats 1 Biologics per 1,000 people each day, after the day's income and before tribute.
 - **Famine.** A day when Biologics cannot cover the meal is a hungry day: the rest is eaten and the log says so. Three hungry days in a row end the game. A day of full rations clears the count.
