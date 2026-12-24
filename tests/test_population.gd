@@ -125,12 +125,12 @@ func test_t18_whole_days() -> String:
 	state.tasks = []
 	state.resources.biologics = 0
 	# After construction, which makes draws.
-	rng.seed = 1
+	rng.seed = 6
 	# [day, amounts, hungry_days, cause]
 	for row: Array in [
-		[2, [51, 0, 21], 1, GameState.GameOverCause.NONE],
-		[3, [54, 0, 23], 2, GameState.GameOverCause.NONE],
-		[4, [56, 0, 25], 3, GameState.GameOverCause.FAMINE],
+		[2, [52, 0, 22], 1, GameState.GameOverCause.NONE],
+		[3, [55, 0, 24], 2, GameState.GameOverCause.NONE],
+		[4, [58, 0, 25], 3, GameState.GameOverCause.FAMINE],
 	]:
 		state.advance_tick()
 		var error := _expect("T18 [day, amounts, hungry_days, cause]",
@@ -141,6 +141,6 @@ func test_t18_whole_days() -> String:
 	return _expect("T18 log", Array(state.events_log), [
 		"Day 2: The city went hungry. It needed 4 Biologics and had 1.",
 		"Day 3: The city went hungry. It needed 4 Biologics and had 2.",
-		"Day 4: The city went hungry. It needed 4 Biologics and had 1.",
+		"Day 4: The city went hungry. It needed 4 Biologics and had 2.",
 		"Day 4: FAMINE: The city has starved.",
 	])

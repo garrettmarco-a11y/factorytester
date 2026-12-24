@@ -65,6 +65,16 @@ item is approved, in Stage B.
 - **Biologics** feed the population, in proportion to its size.
 - **Trading** between resources will come through random events.
 
+### Threats (direction beyond Stage C)
+
+- **Raids come in several forms:** bandits and gangs inside the city; bandits and gangs outside it; Xeno incursions; aggression from noble houses and other high-born rivals; and more serious operatives such as spies and saboteurs.
+- **Riots should hurt according to who riots and where it happens.** Bigger riots hurt more, and so do sustained ones.
+
+### Intelligence and diplomacy (direction for Stage D)
+
+- Intelligence can reveal pretty much any event in advance, a threat or otherwise.
+- Diplomacy is possible with any group in the game: the workers, the soldiers, the church and the nobles. Each rewards in its own way, and the reward may be only information.
+
 ## Tone
 
 The setting is grimdark space feudalism: a vast and decaying empire, oppressive obligations, scarce resources, compromised institutions, and morally uncomfortable administrative trade-offs. The tone should emerge through systems and reports rather than requiring every feature to be elaborate.

@@ -1,8 +1,8 @@
 class_name GameState
 extends RefCounted
 ## The whole simulation. One call to advance_tick moves it forward by one day.
-## Specs: hub/specs/daily-tick.md (G1 to G8) and hub/specs/tasks.md (K3 to K5
-## and K7 to K10).
+## Specs: hub/specs/daily-tick.md (G1 to G8), hub/specs/tasks.md (K3 to K5 and
+## K7 to K11) and hub/specs/threats.md (H1 to H9).
 
 ## What ended the game. Only one cause can ever be set.
 enum GameOverCause { NONE, TRIBUTE, FAMINE }
@@ -15,9 +15,14 @@ var population := Population.new()
 var subordinates: Array[Subordinate] = []
 ## Active tasks, in the order they are worked.
 var tasks: Array[SimTask] = []
-## Finished tasks that do not pay, in order of completion. A paying task stays
-## in `tasks` and starts again.
+## Finished plain tasks, in order of completion. A paying task stays in `tasks`
+## and starts again, and a finished response task is in neither list.
 var completed_tasks: Array[SimTask] = []
+## The one threat, or null for none. Between ticks, `tasks` holds a response task
+## exactly when this is set.
+var threat: Threat = null
+## Days of task work still to come on which paying tasks stand still.
+var frozen_days: int = 0
 ## Oldest line first. Lines are only ever added.
 var events_log: Array[String] = []
 var tribute := ImperialTribute.new()
@@ -35,6 +40,7 @@ func _init(p_rng: RandomNumberGenerator) -> void:
 ## Each task needs a different id. A duration of 0 or more makes the task
 ## duration-based and replaces required_progress. A payout_amount above 0 makes
 ## it a paying task, which needs a ResourceStockpile.ResourceType as payout_type.
+## A response task must have no payout and no duration.
 func add_task(
 	id: String,
 	name: String,
@@ -44,27 +50,35 @@ func add_task(
 	duration_ticks: int = -1,
 	payout_type: int = -1,
 	payout_amount: int = 0,
+	is_response: bool = false,
 ) -> void:
 	tasks.append(SimTask.new(id, name, area, required_progress, description, duration_ticks,
-			payout_type, payout_amount))
+			payout_type, payout_amount, is_response))
 
 
-## Returns false and changes nothing if either is unknown, if the task is
-## complete, if the subordinate has another task, or if the task does not pay and
-## someone else is on it. A paying task takes any number of subordinates.
+## Returns false and changes nothing if either is unknown, if the subordinate is
+## injured, if the task is complete, if the subordinate has another task and this
+## is not the response task, or if the task is plain and someone else is on it.
+## Paying tasks and the response task take any number of subordinates. A busy
+## subordinate is moved to the response task; the task they leave keeps its
+## progress and other workers.
 ## Repeating an existing assignment returns true and changes nothing.
 func assign_subordinate_to_task(subordinate_id: String, task_id: String) -> bool:
 	var subordinate := _find_subordinate(subordinate_id)
-	if subordinate == null:
+	if subordinate == null or subordinate.is_injured:
 		return false
 	var task := _find_open_task(task_id)
 	if task == null:
 		return false
-	if subordinate.current_task != "" and subordinate.current_task != task_id:
+	var is_busy_elsewhere := subordinate.current_task != "" and subordinate.current_task != task_id
+	if is_busy_elsewhere and not task.is_response:
 		return false
 	var already_assigned := task.assigned_subordinates.has(subordinate_id)
-	if not task.is_paying and not task.assigned_subordinates.is_empty() and not already_assigned:
+	var is_shared := task.is_paying or task.is_response
+	if not is_shared and not task.assigned_subordinates.is_empty() and not already_assigned:
 		return false
+	if is_busy_elsewhere:
+		_take_off_task(subordinate)
 	subordinate.current_task = task_id
 	if not already_assigned:
 		task.assigned_subordinates.append(subordinate_id)
@@ -93,13 +107,19 @@ func advance_tick() -> void:
 		return
 	day += 1
 	tribute.count_down()
+	for subordinate in subordinates:
+		subordinate.recover_one_day()
 	for task in tasks:
 		_work_task(task)
 	_remove_complete_tasks()
+	# After all the work, so that the whole day was frozen.
+	if frozen_days > 0:
+		frozen_days -= 1
 	resources.generate_daily(rng)
 	events_log.append_array(population.eat(resources, day))
 	if is_game_over():
 		return
+	_advance_threat()
 	if tribute.is_due():
 		events_log.append(tribute.handle(resources, day))
 		if is_game_over():
@@ -120,10 +140,13 @@ func _add_starting_tasks() -> void:
 
 
 ## One day of work on this task. Its workers take turns in the order they were
-## assigned, until it is complete. Never changes `tasks`, so that the caller can
-## loop over them.
+## assigned, until it is complete. Paying tasks are skipped while work is frozen.
+## Never changes `tasks`, so that the caller can loop over them.
 func _work_task(task: SimTask) -> void:
 	if task.assigned_subordinates.is_empty() or task.is_complete:
+		return
+	# Before looking for missing workers, who stay on a frozen task.
+	if task.is_paying and frozen_days > 0:
 		return
 	var workers := _drop_missing_workers(task)
 	if workers.is_empty():
@@ -136,7 +159,7 @@ func _work_task(task: SimTask) -> void:
 		# The full amount, even if the cap cut it short.
 		events_log.append("Day %d: %s made %d progress on %s" % [day, worker.name, amount, task.name])
 		if task.is_complete:
-			_finish_task(task, workers)
+			_finish_task(task)
 			# The workers still to come make no draws today.
 			return
 
@@ -154,30 +177,169 @@ func _drop_missing_workers(task: SimTask) -> Array[Subordinate]:
 	return workers
 
 
-## Frees every worker. A paying task pays and goes back to 0; any other is
-## listed as completed and stays complete.
-func _finish_task(task: SimTask, workers: Array[Subordinate]) -> void:
-	for worker in workers:
-		worker.current_task = ""
-	task.assigned_subordinates.clear()
+## Frees every worker. A paying task pays and goes back to 0. The others stay
+## complete: a plain one is listed as completed, and the response task ends the
+## threat.
+func _finish_task(task: SimTask) -> void:
+	_free_workers(task)
 	var line := "Day %d: Task '%s' completed!" % [day, task.name]
 	if task.is_paying:
 		resources.add(task.payout_type, task.payout_amount)
 		task.progress = 0
 		line += " +%d %s." % [task.payout_amount, ResourceStockpile.type_name(task.payout_type)]
-	else:
+	elif not task.is_response:
 		completed_tasks.append(task)
 	events_log.append(line)
+	if task.is_response:
+		_end_threat()
 
 
-## A paying task that was just finished is back at 0, so it stays. Also drops
-## tasks that required 0 progress, which are never listed as completed.
+func _free_workers(task: SimTask) -> void:
+	for id in task.assigned_subordinates:
+		var worker := _find_subordinate(id)
+		if worker != null:
+			worker.current_task = ""
+	task.assigned_subordinates.clear()
+
+
+## The task keeps its progress and its other workers. Does nothing for someone
+## who has no task.
+func _take_off_task(subordinate: Subordinate) -> void:
+	for task in tasks:
+		if task.id == subordinate.current_task:
+			task.assigned_subordinates.erase(subordinate.id)
+	subordinate.current_task = ""
+
+
+## The response task was finished: the threat is averted, or the riot put down.
+func _end_threat() -> void:
+	if threat.riot_days > 0:
+		_log_threat("was put down after %s." % _days_text(threat.riot_days))
+	else:
+		_log_threat("was averted.")
+	threat = null
+
+
+## A paying task that was just finished is back at 0, so it stays. A finished
+## response task and tasks that required 0 progress are dropped here without ever
+## being listed as completed.
 func _remove_complete_tasks() -> void:
 	var remaining: Array[SimTask] = []
 	for task in tasks:
 		if not task.is_complete:
 			remaining.append(task)
 	tasks = remaining
+
+
+## The day's threat step (rule H1). It does exactly one thing: check for a new
+## threat, count down to the strike, or let a riot go on.
+func _advance_threat() -> void:
+	if threat == null:
+		_check_for_threat()
+		return
+	if threat.riot_days == 0:
+		threat.days_left -= 1
+		if threat.days_left > 0:
+			return
+		if threat.kind != Threat.Kind.RIOT:
+			_strike_with_raid()
+			return
+		_log_threat("has broken out.")
+	threat.riot_days += 1
+	_apply_riot_effect()
+
+
+func _check_for_threat() -> void:
+	# Today's meal has already set hungry_days, so "hungry" means today.
+	threat = Threat.form(rng, population.hungry_days > 0)
+	if threat == null:
+		return
+	events_log.append("Day %d: THREAT: A %s is forming. It strikes in %s."
+			% [day, threat.full_name(), _days_text(threat.days_left)])
+	_add_response_task()
+
+
+func _add_response_task() -> void:
+	var task_name := ""
+	var description := ""
+	match threat.kind:
+		Threat.Kind.GANG_RAID:
+			task_name = "Stop the Gang Raid"
+			description = "Hunt down the underhive gang before it raids the Biologics stores"
+		Threat.Kind.BANDIT_RAID:
+			task_name = "Stop the Bandit Raid"
+			description = "Drive off the outland bandits before they raid the Materials stores"
+		Threat.Kind.RIOT:
+			task_name = "Put Down the Riot"
+			description = "Restore order in the streets"
+	var required := Balance.RESPONSE_PROGRESS_LARGE if threat.is_large else Balance.RESPONSE_PROGRESS_SMALL
+	add_task("response", task_name, Subordinate.GovernanceArea.SECURITY, required, description,
+			-1, -1, 0, true)
+
+
+## The raid takes what it can and is gone, along with its task.
+func _strike_with_raid() -> void:
+	var type := ResourceStockpile.ResourceType.MATERIALS
+	if threat.kind == Threat.Kind.GANG_RAID:
+		type = ResourceStockpile.ResourceType.BIOLOGICS
+	var most := Balance.RAID_LOSS_LARGE if threat.is_large else Balance.RAID_LOSS_SMALL
+	var taken := resources.take_up_to(type, most)
+	_log_threat("struck and took %d %s." % [taken, ResourceStockpile.type_name(type)])
+	threat = null
+
+	var remaining: Array[SimTask] = []
+	for task in tasks:
+		if task.is_response:
+			_free_workers(task)
+		else:
+			remaining.append(task)
+	tasks = remaining
+
+
+## One day of riot (rule H7): a single draw chooses exactly one effect.
+func _apply_riot_effect() -> void:
+	var roll := rng.randf()
+	if roll < Balance.RIOT_FOOD_SHARE:
+		_destroy_food()
+	elif roll < Balance.RIOT_FOOD_SHARE + Balance.RIOT_FREEZE_SHARE:
+		# Set, not added to. It covers the next day's work.
+		frozen_days = Balance.FREEZE_DAYS
+		events_log.append("Day %d: The riot froze work. Paying tasks will not advance tomorrow." % day)
+	else:
+		_injure_someone()
+
+
+func _destroy_food() -> void:
+	var first_day := Balance.RIOT_FOOD_LARGE if threat.is_large else Balance.RIOT_FOOD_SMALL
+	var most := first_day + Balance.RIOT_FOOD_GROWTH * (threat.riot_days - 1)
+	var taken := resources.take_up_to(ResourceStockpile.ResourceType.BIOLOGICS, most)
+	events_log.append("Day %d: The riot destroyed %d %s."
+			% [day, taken, ResourceStockpile.type_name(ResourceStockpile.ResourceType.BIOLOGICS)])
+
+
+## Destroys food instead, without another draw, if everyone is already injured.
+func _injure_someone() -> void:
+	var uninjured: Array[Subordinate] = []
+	for subordinate in subordinates:
+		if not subordinate.is_injured:
+			uninjured.append(subordinate)
+	if uninjured.is_empty():
+		_destroy_food()
+		return
+	var victim := uninjured[rng.randi_range(0, uninjured.size() - 1)]
+	_take_off_task(victim)
+	victim.injure()
+	events_log.append("Day %d: The riot injured %s, who cannot be assigned for %s."
+			% [day, victim.name, _days_text(victim.injured_days)])
+
+
+## Logs "The <size> <threat> " and then this.
+func _log_threat(what_happened: String) -> void:
+	events_log.append("Day %d: The %s %s" % [day, threat.full_name(), what_happened])
+
+
+func _days_text(days: int) -> String:
+	return "1 day" if days == 1 else "%d days" % days
 
 
 func _find_subordinate(id: String) -> Subordinate:

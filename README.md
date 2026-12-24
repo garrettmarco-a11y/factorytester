@@ -70,7 +70,9 @@ repository; missing clones are made for you.
 It stops by itself after the given number of planning rounds, dollars or hours,
 when an order is blocked, or when the planner finds nothing left in the current
 stage. On stopping, or when you press Ctrl+C, the workers finish the orders they
-hold, claim nothing new, and exit, and a summary is printed. Press Ctrl+C a
+hold, claim nothing new, and exit, and a summary is printed. The integrator,
+which runs no AI and costs nothing, first merges any work that has already
+passed review, for up to ten minutes. Press Ctrl+C a
 second time to stop at once; orders in progress return to the queue.
 
 - `--rounds 0` plans nothing and just works the queue until Ctrl+C.

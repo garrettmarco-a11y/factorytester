@@ -67,7 +67,7 @@ Finished on 2026-12-23: all six changes are merged and the owner has played them
 Game over and the low Materials alert could not occur with the prototype's
 numbers; Stage B changes the numbers so that they can.
 
-## Stage B: the city eats, tasks pay, tribute climbs (current)
+## Stage B: the city eats, tasks pay, tribute climbs (finished)
 
 **Goal:** where the player puts three subordinates decides how long the
 administration lasts. The rules are under "Stage B" in `hub/decisions.md`.
@@ -100,22 +100,74 @@ trading, need fulfilment, a win condition, and any change to the clock's speeds.
 
 Entry: Stage Q finished.
 
-## Stage C: interconnected pressures
+Finished on 2026-12-24: every acceptance line has merged work and the stage is
+promoted to `main`.
 
-Candidates: population contentment; a security threat or instability; a recurring
-financial or Imperial obligation; consequences that connect resources and agent
-actions. Add a system only when the player can understand its inputs,
-consequences and feedback.
+## Stage C: threats you can see coming (finished)
 
-## Stage D: institutions and ideology
+**Goal:** Security matters. Riots and raids form, count down and strike unless a
+subordinate is sent to stop them. The rules are under "Stage C" in
+`hub/decisions.md`.
 
-Candidates: orthodoxy and heresy; Imperial Senate or noble political
-relationships; more nuanced tribute, budget and political pressures.
+Order of work:
 
-## Stage E: hidden systems and narrative revelations
+1. **Specs first.** A new `threats.md`; revise `random-events.md` (two events
+   retired), `tasks.md` (response tasks), `subordinates.md` (injury),
+   `daily-tick.md` (where threats fall in the day, and the balance check) and
+   `main-screen.md`.
+2. **Simulation.** Threats, response tasks, raids, riots that last, injury, the
+   work freeze, and the new numbers in `scripts/sim/balance.gd`.
+3. **Interface.** The current threat and its countdown on screen, the response
+   task in the Tasks tab, injured subordinates marked, and log lines for every
+   threat event.
 
-Hidden information, concealed systemic causes, and a possible AGI-related
-revelation. Out of scope until the core administrative loop supports them.
+Acceptance:
+
+- At most one threat exists at a time. While none exists, each day has an 8% chance of one forming, or 24% on a hungry day.
+- A new threat is a raid or a riot with equal chance, or a riot three times in four on a hungry day. A raid is an underhive gang or outland bandits with equal chance. Three threats in ten are large.
+- A threat is announced in the log when it forms, and the screen shows its kind, size and days until it strikes: 3 for a small threat, 4 for a large one.
+- Each threat adds a Security task needing 12 progress (small) or 24 (large). Several subordinates may work it. Reaching the progress before the strike averts the threat: it is removed, with a log line, and the subordinates are freed.
+- A raid that strikes takes 15 (small) or 30 (large) of its resource, or all that is left if there is less: Biologics for the gang, Materials for the bandits. Then it and its task are gone.
+- A riot that is not averted breaks out and lasts until its task is finished. Each day it lasts, exactly one of these happens: food is destroyed (half the time), work is frozen (35%), or a subordinate is injured (15%).
+- Food destroyed is 6 Biologics for a small riot or 10 for a large one, plus 2 for each earlier day the riot has lasted.
+- A work freeze stops paying tasks from advancing for one day. Response tasks still advance.
+- An injured subordinate is taken off their task and cannot be assigned for 3 days. The Subordinates tab shows who is injured and for how long.
+- The `food_riots` and `equipment_malfunction` random events no longer occur. The other three remain, equally likely.
+- Every number above is a named constant in `scripts/sim/balance.gd`.
+- Over 200 games with fixed seeds, a test shows: with Stage B's simple policy and no threat ever answered, the median last day is between 25 and 60 and most games end in famine; with the same policy plus "the uninjured subordinate with the best Security dice works the response task whenever one exists", the median is past Day 80 and at least 70% of threats are averted.
+- Every test still passes. Tests and recorded tables that depend on rules this stage changes are updated in the order that changes the rule.
+
+Out of scope for Stage C: more than one threat at a time, patrols or any other
+prevention, other kinds of raid, riots that depend on who riots or where, any
+reward for averting a threat, Intelligence tasks, factions, and warnings longer
+than 3 or 4 days.
+
+Entry: Stage B finished.
+
+Finished on 2026-12-24: every acceptance line has merged work. Measured over 200
+games: threats ignored, median last day 40.5; threats answered, median 98 with
+76.9% averted.
+
+## Stage D: intelligence and diplomacy
+
+**Goal:** Intelligence matters. To be designed with the owner before it opens.
+The direction so far:
+
+- Intelligence can reveal any event in advance, a threat or otherwise, so it lengthens the warning Stage C gives.
+- Diplomacy with any group in the game: the workers, the soldiers, the church and the nobles. Each group gives its own kind of reward, which may be only information.
+
+Entry: Stage C finished, and the owner has opened the stage.
+
+## Later stages, in no fixed order
+
+- **More threats at once.** First one threat of each type at the same time; then how several of the same type could work.
+- **More kinds of raid:** Xeno incursions, aggression from noble houses and other high-born rivals, spies and saboteurs.
+- **Riots that depend on who riots and where.**
+- **Prevention:** patrols that lower the odds of a threat forming.
+- **Task rewards beyond payouts:** experience for subordinates, unlocks, improvements. Need fulfilment.
+- **Interconnected pressures:** population contentment and a changing population.
+- **Institutions and ideology:** orthodoxy and heresy; Imperial Senate politics; more nuanced tribute and budget pressures.
+- **Hidden systems and narrative revelations,** including a possible AGI-related revelation. Out of scope until the core administrative loop supports them.
 
 ## Milestone policy
 

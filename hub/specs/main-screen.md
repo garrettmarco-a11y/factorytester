@@ -10,7 +10,9 @@ as `_set_speed` means `GDSAGui._set_speed`.
 
 `hub/decisions.md` overrides the prototype. Where a rule follows "Changes from the
 prototype" there, it says **Changed** and names the entry. Where it follows "Stage B"
-there, it says **Stage B** and names the entry.
+there, it says **Stage B** and names the entry; where it follows "Stage C", it says
+**Stage C**. "Roadmap" means the acceptance lines under "Stage C" in `hub/roadmap.md`,
+followed by the line's first words.
 
 | Entry in `hub/decisions.md` | Rules here |
 |---|---|
@@ -24,17 +26,24 @@ there, it says **Stage B** and names the entry.
 | Stage B, "Tasks pay out and repeat" | M8, M9, M10 |
 | Stage B, "Two paying tasks" and "The starting task list" | M8 |
 | Stage B, "Tribute climbs" | M2, M14 |
+| Stage C, "Threats count down" and "One threat at a time, to start" | M2, M8, M10, M16 |
+| Stage C, "Raids strike once and leave" and "Riots last until put down" | M2, M8, M10 |
+| Stage C, "Several subordinates may share a response task" | M8, M9 |
+| Stage C, "Injury is temporary" | M7, M9 |
 
 Related specs:
 
 - `daily-tick.md`: what a tick does, a new `GameState`, the log as a list.
-- `tasks.md`: the starting tasks, payouts, several workers on one task, and when an
-  assignment is accepted or refused.
-- `subordinates.md`, `dice-pools.md`: needs, area names, and the text of a pool.
+- `tasks.md`: the starting tasks, the response task, payouts, several workers on one task,
+  moving a busy subordinate, and when an assignment is accepted or refused.
+- `subordinates.md`, `dice-pools.md`: needs, area names, how an injury is counted, and the
+  text of a pool.
 - `resources.md`, `imperial-tribute.md`, `random-events.md`: the values shown.
   `resources.md` also owns the population, the meal, famine and the `Balance` numbers.
   `imperial-tribute.md` also says when a tribute has failed and when Materials
   are low.
+- `threats.md`: when a threat forms, counts down and strikes, what a riot does, the work
+  freeze, and the log lines of all of these.
 
 ## What the player sees
 
@@ -43,7 +52,8 @@ From top to bottom (`_create_widgets`):
 1. The heading `GRIMDARK SYSTEM ADMIN`. The window title is
    `Grimdark System Admin`. (`__init__`, `_create_widgets`)
 2. On the left, the status: the day, the tribute countdown, the population, what it
-   eats each day, and a warning while the city is going hungry.
+   eats each day, and warnings while the city is going hungry, while there is a threat,
+   and while work is frozen.
 3. On the right, the controls: Play/Pause, Slow, Normal, Fast, the speed
    indicator, Single Tick and New Game.
 4. Four tabs, in this order: Resources, Subordinates, Tasks, Events Log.
@@ -55,6 +65,8 @@ The player can:
 - open any tab;
 - choose a subordinate and a task on the Tasks tab and assign one to the other, and
   put several subordinates on the same paying task, one at a time;
+- answer a threat the same way, with its task on the Tasks tab, also with subordinates who
+  are busy elsewhere;
 - read the whole log, back to its first entry;
 - start a new game.
 
@@ -66,7 +78,8 @@ too low 3 days before a tribute (M14), a tribute that was not paid, and a famine
 The last two end the game (M13).
 
 A hungry day does not stop the clock and has no message. It shows in the status and
-in the log. The screen gives no advice and no forecast.
+in the log. The same goes for everything a threat does (M16). The screen gives no advice
+and no forecast.
 
 ## Rules
 
@@ -90,8 +103,12 @@ change the game: (`_advance_tick`, `_assign_task`, `_new_game`)
   of hungry days.
 - It shows how much the population eats by calling `game.population.food_needed()`,
   which changes nothing either. It never calls `eat`.
-- `GameState` adds the starting tasks itself (`tasks.md`, K5), so the screen has
-  no version of `_initialize_game_tasks`.
+- It reads `threat`, `frozen_days`, `injured_days` and `tasks` to show them, and never to
+  decide anything. In particular it reads `injured_days` only to word a line or a message
+  (M7, M9). Whether an assignment is accepted is always the answer of the call in the
+  table. It never calls `Threat.form`. **Stage C**
+- `GameState` adds the starting tasks and the response task itself (`tasks.md`, K5
+  and K3), so the screen has no version of `_initialize_game_tasks`.
 - The main screen makes one `RandomNumberGenerator` at launch, calls
   `randomize()` on it once, and passes the same one to every `GameState`. The
   prototype likewise never reseeds. (`__init__`, `_new_game`)
@@ -109,10 +126,17 @@ change the game: (`_advance_tick`, `_assign_task`, `_new_game`)
 | Food | `Food: <food> Biologics eaten each day` |
 | Hunger, while `hungry_days` is above 0 | `[!] Hungry Days in a Row: <count> of <limit>` |
 | Hunger, while `hungry_days` is 0 | empty |
+| Threat, before it strikes | `[!] Threat: <size> <threat>, strikes in <n> <unit>` |
+| Threat, once a riot has broken out | `[!] Threat: <size> riot, has lasted <n> <unit>` |
+| Threat, with no threat | empty |
+| Freeze, while `frozen_days` is above 0 | `[!] Work Frozen: paying tasks will not advance on the next day` |
+| Freeze, while `frozen_days` is 0 | empty |
 
-The lines are always in this order. The last three are **Stage B** ("The population
-eats" and "Famine"). In a new game they read `Population: 4,000`,
-`Food: 4 Biologics eaten each day` and an empty line.
+The lines are always in this order: day, tribute, population, food, hunger, threat,
+freeze. The population, food and hunger lines are **Stage B** ("The population eats" and
+"Famine"). The last two are **Stage C** ("Threats count down", "Riots last until put
+down"). In a new game the last five read `Population: 4,000`,
+`Food: 4 Biologics eaten each day` and three empty lines.
 
 - `<days>` is `tribute.days_until_due` and `<amount>` is `tribute.amount`.
 - `[!] ` stands for the prototype's warning emoji.
@@ -125,7 +149,7 @@ eats" and "Famine"). In a new game they read `Population: 4,000`,
   until a new game. **Changed** (A failed tribute ends the game): the prototype never
   shows 0.
 - After a famine it stays as the last day left it, for example
-  `Imperial Tribute Due: 4 days (40 Materials)`.
+  `[!] Imperial Tribute Due: 2 days (40 Materials)`.
 - The mark on the tribute line depends only on the days left, not on whether there are
   enough Materials.
 - `<size>` is `population.size` with a comma between thousands: `0`, `999`, `1,000`,
@@ -136,8 +160,37 @@ eats" and "Famine"). In a new game they read `Population: 4,000`,
   when the city has starved. A day with a full meal empties it.
 - The panel only shows these values. It does not compare the count with the limit, or
   the Biologics held with the food needed.
-- The hunger line keeps its place while it is empty, so nothing below the status
-  moves when it appears or goes away.
+- The hunger, threat and freeze lines keep their place while they are empty, so nothing
+  below the status moves when one appears or goes away.
+
+**The threat line.** **Stage C** (Threats count down; Roadmap, "A threat is announced")
+
+- It describes `game.threat`. It is empty when that is `null`.
+- `<size>` is `large` when `threat.is_large` is `true`, otherwise `small`.
+
+| `threat.kind` | `<threat>` |
+|---|---|
+| `GANG_RAID` | `underhive gang raid` |
+| `BANDIT_RAID` | `outland bandit raid` |
+| `RIOT` | `riot` |
+
+- `threat.riot_days` alone chooses between the two forms. While it is 0, `<n>` is
+  `threat.days_left`. While it is above 0, `<n>` is `threat.riot_days`.
+- `<unit>` is `day` when `<n>` is exactly 1, otherwise `days`. (Grammar)
+- So a small riot reads `strikes in 3 days`, `2 days`, `1 day`, and then
+  `[!] Threat: small riot, has lasted 1 day` on the day it breaks out, `2 days` on the
+  next, and so on until it is put down.
+- On the day a raid strikes or a threat is averted the line is empty, unless a new threat
+  formed that same day after one was averted. Then it shows the new one.
+- It has its `[!]` mark for the whole life of the threat, whatever the size or the days.
+- It does not say how far the response task is, or what will be lost.
+
+**The freeze line.** **Stage C** (Riots last until put down; Roadmap, "A work freeze")
+
+- It depends on `game.frozen_days` alone, not on whether there is a threat.
+- After a freeze it is shown for one day: `frozen_days` is 1 after the day of the freeze
+  and 0 again after the day that was lost.
+- After game over, the threat and freeze lines stay as the last day left them.
 
 ### M3. The clock
 
@@ -234,7 +287,7 @@ Heading `YOUR SUBORDINATES`, then one entry per subordinate, in the order of
 
 | Line | Text | Left out when |
 |---|---|---|
-| 1 | `<name>`, or `<name> (Working on: <task name>)` | The bracketed part is left out when `current_task` is `""`. |
+| 1 | `<name>`, `<name> (Working on: <task name>)` or `<name> (Injured: <n> <unit>)` | The bracketed part is left out when `injured_days` is 0 and `current_task` is `""`. |
 | 2 | `Logistics: <pool> \| Security: <pool> \| Intelligence: <pool>` | never |
 | 3 | `Need: <need> (fulfilled)` or `Need: <need> (not fulfilled)` | The whole line is left out when `need` is `""`, even if `need_fulfilled` is true. |
 
@@ -243,6 +296,14 @@ Heading `YOUR SUBORDINATES`, then one entry per subordinate, in the order of
 - `(fulfilled)` and `(not fulfilled)` stand for the prototype's tick and cross
   emoji.
 - `current_task` holds an id. Show the display name of the task with that id.
+- **Injured.** While `injured_days` is above 0, the injury stands where a current task
+  would. `<n>` is `injured_days`, and `<unit>` is `day` for 1 and `days` otherwise. So the
+  name is followed by ` (Injured: 3 days)` after the day of the injury, then `2 days`,
+  then `1 day`, and then by nothing: they can be assigned again. **Stage C** (Injury is
+  temporary; Roadmap, "An injured subordinate")
+- The game never leaves an injured subordinate on a task. If a test sets both, show only
+  the injury.
+- The other lines are the same for an injured subordinate.
 
 ### M8. Tasks tab: the list
 
@@ -277,13 +338,35 @@ Heading `ACTIVE TASKS`, then the assignment row (M9), then one entry per task in
 - **A task that does not pay** leaves the list in the tick that completes it, so the
   player never sees it at 100% either. Completed tasks are not shown on this tab.
 
+**The response task.** **Stage C** (Threats count down; Roadmap, "Each threat adds")
+
+While there is a threat, its task is in `game.tasks`, always last, so it is the last entry
+in the list and the last choice in the task box. It is shown by the table above like any
+other task, with no special case. For example, with two workers:
+
+```
+Stop the Bandit Raid (Security)
+4/12 (33.3%)
+Assigned to: Strategos Korrath, Administrator Vex
+Description: Drive off the outland bandits before they raid the Materials stores
+```
+
+- It has no `Pays:` line. The three names and descriptions are in `tasks.md`, K3.
+- A riot that breaks out changes nothing in the entry.
+- **When it goes away,** by being finished or by a raid striking, the refresh after that
+  tick no longer lists it. The player never sees it at 100%. The names of its workers no
+  longer have a "Working on" part. What the boxes show is in M9.
+- If another threat forms on the day one is averted, the old entry is gone and the new
+  one is in its place, at 0.0% with no `Assigned to:` line.
+
 ### M9. Tasks tab: assigning
 
 One row: `Assign Task:`, the subordinate box, `to`, the task box, and an `Assign`
 button. (`_create_tasks_tab`)
 
 **The choices** are the display names of every entry in `game.subordinates` and
-in `game.tasks`, in those orders. Busy subordinates and taken tasks are included.
+in `game.tasks`, in those orders. Busy and injured subordinates and taken tasks are
+included, and nothing in the box marks them.
 (`_update_comboboxes`)
 
 **What is chosen** is empty at launch. After that only the player changes it. A
@@ -295,12 +378,26 @@ A payout therefore leaves both boxes as they were. The paying task is still amon
 choices, so one press of Assign puts the same subordinate on the same task again.
 **Stage B** (Tasks pay out and repeat)
 
+**A chosen response task that goes away.** **Stage C** (Threats count down)
+
+| Afterwards | The task box | Pressing Assign |
+|---|---|---|
+| No threat | Still shows its name, which is no longer among the choices | Sends the same ids as before. The simulation refuses it, with the message for a refusal. |
+| A new threat, on the same day or later | Its task is the chosen one, and the box shows the new name | Assigns to the new task |
+
+- This follows from two things: the tab keeps a choice by id, and every response task has
+  the id `response` (`tasks.md`, "Edge cases").
+- **The name the tab keeps is the last one shown.** When the chosen id is among the choices
+  at a refresh, keep that task's present name. Otherwise, once the second threat had gone,
+  the box would go back to the name of the first.
+- The subordinate box never changes because of a threat.
+
 **Several subordinates on one paying task.** One press assigns one subordinate. To add
 another, the player chooses that one in the first box, leaves the task box alone, and
 presses Assign again. Each press gives the ordinary success message, naming only the
-subordinate just assigned. After a payout everyone on the task is free, and one press
-assigns again only the one still in the box. The screen does not count workers: the
-call in M1 decides what is accepted. (`tasks.md`, K7)
+subordinate just assigned. The response task works the same way. After a payout everyone
+on the task is free, and one press assigns again only the one still in the box. The
+screen does not count workers: the call in M1 decides what is accepted. (`tasks.md`, K7)
 
 **Pressing Assign** (`_assign_task`):
 
@@ -308,12 +405,22 @@ call in M1 decides what is accepted. (`tasks.md`, K7)
 |---|---|---|---|
 | Either box is empty, or both | `Assignment` | `Please select both a subordinate and a task` | no |
 | The call returns `true` | `Assignment` | `<subordinate name> assigned to <task name>` | yes |
-| The call returns `false` | `Assignment Failed` | `Could not assign subordinate to task` | no |
+| The call returns `false`, and the subordinate's `injured_days` is above 0 | `Assignment Failed` | `<subordinate name> is injured and cannot be assigned for <n> <unit>` | no |
+| The call returns `false`, any other case | `Assignment Failed` | `Could not assign subordinate to task` | no |
 | The game is over (M13), whatever is chosen | none | none | no |
 
 - With a box empty, or after game over, the simulation is not called.
 - After game over the Assign button is disabled. The two boxes still work and keep
   their choices. **Changed** (A failed tribute ends the game).
+- **Moving a busy subordinate.** Assigning someone busy to the response task moves them
+  there (`tasks.md`, K7). The message is the ordinary success message, and does not name
+  the task they left. The refresh shows the move in both tabs. Every other assignment of a
+  busy subordinate gives the ordinary refusal. **Stage C** (Several subordinates may share
+  a response task)
+- **Injured.** `<n>` is `injured_days` and `<unit>` is `day` for 1, otherwise `days`. The
+  screen always makes the call first, and reads `injured_days` only after a `false`, to
+  choose the words. The message is the same whichever task was asked for, even one that is
+  gone. **Stage C** (Injury is temporary)
 - Each message has one OK button. Closing it does nothing else.
 - Refresh first, then show the message. The prototype does it the other way
   round, because its message holds up the code that follows; the Godot one does
@@ -334,8 +441,11 @@ Heading `EVENTS LOG`, then the log text. (`_create_events_tab`, `_update_events`
 - Payout, hungry and famine lines need nothing special. They are shown as they are,
   like every other line, for example
   `Day 4: Task 'Foundry Quota' completed! +12 Materials.` and
-  `Day 14: FAMINE: The city has starved.` **Stage B** (Tasks pay out and repeat;
+  `Day 16: FAMINE: The city has starved.` **Stage B** (Tasks pay out and repeat;
   Famine)
+- Threat lines are shown as they are too, with no mark or colour of their own, for example
+  `Day 2: THREAT: A small riot is forming. It strikes in 3 days.` `threats.md` (H9) owns
+  their words. **Stage C** (Threats count down)
 
 **Where the view is after a refresh.** **Changed** (The whole log can be read):
 the prototype jumps to the end every time.
@@ -419,6 +529,11 @@ Until a new game is confirmed, and the same after both:
 - The tabs can be opened, the lists and the log can be scrolled, and the two
   assignment boxes can be used.
 - The message does not come back, because no further tick can happen.
+- **With a threat open,** its line, its task and its workers, the freeze line and the
+  injuries stay on screen as the last day left them, until New Game clears them. After a
+  famine the countdown shows the same days as the day before, because that day never
+  reached the threat step. The message does not mention the threat. (`threats.md`, H1)
+  **Stage C**
 
 **Who knows what.** The main screen gives the clock controls the answer as an
 argument, because they never see the game. The Tasks tab already gets the game in
@@ -479,6 +594,16 @@ message appears.
 - If several messages wait, they appear one after another, oldest first. The
   player cannot bring this about, but no message may replace another.
 
+### M16. Threats open no window
+
+**Stage C** (Threats count down). A threat that forms, counts down, strikes or is averted,
+a riot, a freeze and an injury open no message and do not stop the clock. The player sees
+them in the status, the two lists and the log, all from the refresh after that tick. The
+roadmap asks for no more. (Open question 16)
+
+The windows of M13 and M14 come as before on a day that also has a threat. A bandit raid
+can be the reason that Materials are low at 3 days, or that a tribute is missed.
+
 ## Edge cases
 
 - **Finished task still chosen.** If it pays, it is still in the list and pressing
@@ -498,6 +623,20 @@ message appears.
   (`_assign_task`)
 - **Single Tick pressed quickly.** Each press is one full tick.
   (`_advance_tick`)
+- **Finished response task still chosen.** Pressing Assign gives the ordinary refusal until
+  another threat forms (M9). After New Game the box still shows the name.
+- **Moved off a task as its last worker.** The entry of the task they left keeps its
+  progress and has no `Assigned to:` line. (`tasks.md`, K11)
+- **Injured while on a task.** Their name leaves the `Assigned to:` line in the same
+  refresh that shows the injury. (`threats.md`, H7)
+- **Injured, and the game is over.** Assign is disabled, so there is no message (M13).
+- **Assigning someone to a paying task while work is frozen.** Accepted, with the ordinary
+  success message. (`tasks.md`, K7)
+- **A threat averted and another formed on the same day.** The threat line, the last entry
+  and the task box all show the new one. Only the log shows that there were two.
+- **New Game with a threat, a freeze or an injury.** All are gone at once: both lines are
+  empty, the list has three tasks, and nobody is injured. Only the choices in the boxes
+  are kept (M5).
 - **Tribute paid.** The countdown goes from `1 day` to `10 days`, the amount shown goes
   up by 10, and the mark goes away. (`_update_status`; Stage B, "Tribute climbs")
 - **Tribute missed.** The countdown goes from `1 day` to `0 days`, the mark stays,
@@ -559,49 +698,52 @@ M2; Q2, the whole log of M10; Q3, the default speed and the paused indicator of 
 M5; Q4, the Assign button after game over; Q5, game over, the alert and the waiting
 messages of M13 to M15.
 
-### Stage B changes
+Stage B changed them in three parts, which are also built and merged: B1, the payouts and
+several workers in the Tasks tab; B2, population, food and hunger in the status panel; B3,
+the famine ending on the main screen.
 
-Three parts. "The simulation" means the code orders that change `scripts/sim/` for
-Stage B.
+### Stage C changes
+
+"The simulation" means the code orders that change `scripts/sim/` for Stage C.
 
 | Part | Rules | Files | Existing tests it breaks and must update | New tests | Must be merged first |
 |---|---|---|---|---|---|
-| B1. Tasks tab | M8; M9 needs no change in code | `scripts/ui/tasks_tab.gd`, `tests/test_tasks_tab.gd`, `tests/test_main_screen.gd` | Those listed below | T37 | Nothing. **It goes in the same order as the simulation change** that renames `assigned_subordinate` and changes the starting tasks |
-| B2. Status panel | M2 | `scenes/ui/status_panel.tscn`, `scripts/ui/status_panel.gd`, `tests/test_status_panel.gd` | None. The last row of T11 gets new values | T36 | `Population`, `Balance` and `GameState.population` |
-| B3. Main screen | M1, M11, M13, M14, M15 | `scripts/main.gd`, `tests/test_main_screen.gd` | None | T38 to T44, the new last row of T35, the status lines in T24; H1, W7 and W8, by hand | The whole simulation, B1 and B2 |
+| C0. New values, **in the simulation orders themselves** | none | `tests/test_main_screen.gd` | Those listed below | none | Nothing |
+| C1. Status panel | M2 | `scenes/ui/status_panel.tscn`, `scripts/ui/status_panel.gd`, `tests/test_status_panel.gd` | `test_m2_order_of_the_lines`: seven lines | T45, T46 | `Threat`, `GameState.threat`, `GameState.frozen_days` |
+| C2. Subordinates tab | M7 | `scripts/ui/subordinates_tab.gd`, `tests/test_subordinates_tab.gd` | None | T47 | `Subordinate.injured_days` |
+| C3. Tasks tab | M8, M9 except the messages | `scripts/ui/tasks_tab.gd`, `tests/test_tasks_tab.gd` | None | T48 | `SimTask.is_response` and the ninth argument of `add_task` |
+| C4. Main screen | M1, M9 (the messages), M13, M16 | `scripts/main.gd`, `tests/test_main_screen.gd` | None. T24, T33, T40 and T41 ask for more | T49 to T54; H1, H2, W7 and W8, by hand | The whole simulation, C1, C2 and C3 |
 
-- **B1 and B2 share no file** and can be built side by side, if `Population` was merged
-  before the order that holds B1. If one order makes the whole simulation change, B1 is
-  in it and B2 comes after it.
-- **B3 comes last.** It shares `tests/test_main_screen.gd` with B1, and its tests read
-  the lines that B2 adds.
-- Until B3 is merged, a famine shows the message for a missed tribute, and the alert
-  can follow it.
-- The Resources, Subordinates and Events Log tabs, the clock and the clock controls
-  need no change, and neither do their tests.
+- **C1, C2 and C3 share no file** and can be built side by side.
+- **C4 comes last.** It shares `tests/test_main_screen.gd` with C0, and its tests read
+  what C1 to C3 add.
+- In C3 the only change in code is the name the tab keeps (M9). The entry of the response
+  task needs none.
+- In C4 the only change in code is the wording of a refusal.
+- In between, nothing on screen is wrong, only missing: the response task shows up and
+  can be assigned as soon as the simulation has it, and an injured subordinate gets the
+  ordinary refusal.
+- The clock, the clock controls, the Resources tab and the Events Log tab need no change,
+  and neither do their tests. No scene but the status panel changes.
 
-**Interface code that uses `assigned_subordinate`:** only `scripts/ui/tasks_tab.gd`, in
-`_make_entry`. Every refresh of the main screen runs it, so without B1 almost every test
-in `tests/test_main_screen.gd` hits a script error, not only those listed here. No file
-in `scripts/ui/` or `scenes/`, nor `scripts/main.gd`, names a removed task id.
+**Existing test methods that break when the simulation changes.** Found by running the
+whole suite on a throwaway build with the Stage C rules. All are in
+`tests/test_main_screen.gd`. No method in the tests of the panels and tabs breaks.
 
-**Existing test methods that break when the simulation changes:**
+| Because of | Methods |
+|---|---|
+| the daily threat check moves the draws after it | `test_t28_walkthrough`, `test_t30_low_materials_alert`, `test_t31_alert_once_per_tribute`, `test_t32_game_over`, `test_t33_blocked_controls`, `test_t33_blocked_controls_refresh_nothing`, `test_t34_new_game_after_game_over`, `test_t35_alert_behind_the_question`, `test_t35_alert_behind_a_message`, `test_m15_oldest_first`, `test_t38_payout_and_the_same_pair_again`, `test_t43_alert_for_the_second_tribute`, and the three in the next row |
+| the shorter list of random events | `test_t40_game_over_by_famine`, `test_t41_blocked_controls_and_new_game_after_famine`, `test_t42_a_full_meal_clears_the_hunger_line` |
 
-| File | Because of | Methods |
-|---|---|---|
-| `tests/test_tasks_tab.gd` | `assigned_subordinate` | `test_edge_unknown_subordinate_id`; `test_m1_the_game_is_only_read` (in `_snapshot`) |
-| `tests/test_tasks_tab.gd` | the id `mining` | `test_t20_choices_and_nothing_chosen`, `test_m9_one_signal_per_press_after_refreshes`, `test_m1_the_game_is_only_read` |
-| `tests/test_tasks_tab.gd` | the names, number or places of the old tasks | `test_t17_new_game_list`, `test_t18_progress_and_assignment`, `test_t19_no_description`, `test_t20_choices_and_nothing_chosen`, `test_t21_assign_sends_the_chosen_ids`, `test_t21_task_only`, `test_t22_choices_survive`, `test_t22_choice_follows_its_id`, `test_t29_game_over` |
-| `tests/test_main_screen.gd` | the names, number or places of the old tasks | `test_t24_launch`, `test_t26_new_game`, `test_t26_new_game_keeps_the_choices`, `test_t27_messages`, `test_t28_walkthrough`, `test_t31_alert_once_per_tribute`, `test_t32_game_over`, `test_t33_blocked_controls`, `test_t33_blocked_controls_refresh_nothing`, `test_t34_new_game_after_game_over` |
-| `tests/test_main_screen.gd` | the meal: Biologics | `test_t28_walkthrough`, `test_t32_game_over` |
-| `tests/test_main_screen.gd` | the new tribute | `test_t31_alert_once_per_tribute` |
-
-- `tests/test_main_screen.gd` names no removed id; it uses their display names and their
-  places in the box.
-- If the simulation is changed in several orders, each updates the methods that its own
-  change breaks. The new values below for one cause do not depend on the other causes, so
-  they can be used at once. Orders that both touch `tests/test_main_screen.gd` cannot be
-  built side by side.
+- **The new values below hold when both changes are in.** Make both in one order if
+  possible. If they are split, the first order to be merged writes in the values that its
+  own build gives for the methods it breaks, and the second replaces them with these. With
+  only the threat check in, the values of T31, T40, T41, T42 and T43 still differ from
+  those below.
+- Seed 2 is kept for every one of them, because no threat forms where it would get in the
+  way. What changed is the values, the Materials that T30, T31, T35 and T43 start with,
+  and the days of T40 to T42.
+- Orders that both touch `tests/test_main_screen.gd` cannot be built side by side.
 - `tests/run_tests.gd` counts a method that stops on a script error as passed. Search the
   output for `SCRIPT ERROR` as well as `FAIL`.
 
@@ -646,7 +788,7 @@ therefore appears at once.
 
 | Scene | Nodes |
 |---|---|
-| Status | `%DayLabel`, `%TributeLabel`, `%PopulationLabel`, `%FoodLabel`, `%HungerLabel` (`Label`, one line each, from top to bottom) |
+| Status | `%DayLabel`, `%TributeLabel`, `%PopulationLabel`, `%FoodLabel`, `%HungerLabel`, `%ThreatLabel`, `%FreezeLabel` (`Label`, one line each, from top to bottom) |
 | Clock controls | `%PlayPauseButton`, `%SlowButton`, `%NormalButton`, `%FastButton`, `%SpeedLabel`, `%TickButton`, `%NewGameButton` |
 | Resources | `%MaterialsLabel`, `%BiologicsLabel`, `%MineralsLabel` |
 | Subordinates | `%List`, with one child per subordinate |
@@ -712,6 +854,14 @@ Tried in Godot 4.8 stable for the Stage B changes, in a running scene tree:
   `""` and leave the label visible. Hiding it made the status panel 27 pixels shorter,
   and the tabs, with the log in them, moved up and down by that much.
 
+Tried in Godot 4.8 stable for the Stage C changes, in a running scene tree of 1152 by 648:
+
+- **There is room for the two new lines.** The status panel is 185 high with seven lines,
+  which leaves 377 for the tabs and 282 for the log text.
+- **The longest texts fit.** The freeze line needs 476 of the 594 pixels the panel has, and
+  `[!] Threat: large underhive gang raid, strikes in 4 days` needs 409. Neither pushes the
+  clock controls aside.
+
 ## How to test
 
 ### Headless tests
@@ -721,13 +871,16 @@ Each test instantiates its own scene, does not add it to the tree, and calls
 works even on a disabled button, so check `disabled` separately.
 
 The seeded values were produced in Godot 4.8 stable, by running the interface on a
-throwaway copy of the simulation with the Stage B rules. They hold for the numbers in
+throwaway copy of the simulation with the Stage C rules. They hold for the numbers in
 `Balance` today: if the owner tunes one, the tests that depend on it change with it.
 Texts are compared whole.
 
 "Seed 2 game" means `GameState.new(rng)` with a generator with `seed = 2`. Its
 subordinates are listed in `subordinates.md`, T4. The texts of a list entry are
 the `text` values of the labels under it, from top to bottom.
+
+"Day seed N" means: after the game is made, set `game.rng.seed = N`. The subordinates are
+then still those of seed 2, and only the days depend on N. The threat tests use this.
 
 **Clock: `tests/test_tick_clock.gd`** (M3)
 
@@ -791,6 +944,35 @@ the `text` values of the labels under it, from top to bottom.
 A refresh changes nothing in the game: `size`, `hungry_days`, `starved`, the resources
 and `rng.state` are the same before and after each one.
 
+**T45, the threat line.** The text of `%ThreatLabel`. Use one panel and one seed 2 game for
+all rows, in this order. For each, set `game.threat` to a new `Threat` with these values and
+refresh.
+
+| `kind` | `is_large` | `days_left` | `riot_days` | Threat text |
+|---|---|---|---|---|
+| `threat` is `null` (the new game) | | | | `""` |
+| `GANG_RAID` | `false` | 3 | 0 | `[!] Threat: small underhive gang raid, strikes in 3 days` |
+| `GANG_RAID` | `true` | 4 | 0 | `[!] Threat: large underhive gang raid, strikes in 4 days` |
+| `BANDIT_RAID` | `false` | 2 | 0 | `[!] Threat: small outland bandit raid, strikes in 2 days` |
+| `BANDIT_RAID` | `true` | 1 | 0 | `[!] Threat: large outland bandit raid, strikes in 1 day` |
+| `RIOT` | `false` | 3 | 0 | `[!] Threat: small riot, strikes in 3 days` |
+| `RIOT` | `true` | 1 | 0 | `[!] Threat: large riot, strikes in 1 day` |
+| `RIOT` | `false` | 0 | 1 | `[!] Threat: small riot, has lasted 1 day` |
+| `RIOT` | `true` | 0 | 2 | `[!] Threat: large riot, has lasted 2 days` |
+| `RIOT` | `true` | 0 | 11 | `[!] Threat: large riot, has lasted 11 days` |
+| `threat` is `null` | | | | `""` |
+
+In every row the label is `visible`, the freeze text is `""`, and the other five lines are
+those of the new game. A refresh changes no field of the threat, and `rng.state` is the
+same.
+
+**T46, the freeze line.** With no threat, set `game.frozen_days` to 0, 1, 2 and 0 and refresh
+after each. The text of `%FreezeLabel` is `""`, then twice
+`[!] Work Frozen: paying tasks will not advance on the next day`, then `""`. The label is
+always `visible`, and the threat text is `""`. `frozen_days` is not changed by a refresh.
+
+The seven labels are the children of the panel, in the order of M2.
+
 **Clock controls: `tests/test_clock_panel.gd`** (M4)
 
 **T12.** Refresh with a clock in each state. "Over" is the `game_over` argument.
@@ -845,6 +1027,23 @@ three. Refresh. The first line for Illyana is
 `Courtier Illyana (Working on: Test Action: Administrative Audit)` and the last is
 `Need: Luxurious quarters (fulfilled)`. Vex still has two lines. `%List` still has
 three children, not six.
+
+**T47, injured.** Seed 2 game. For each row, set the `injured_days` of `korrath` and refresh
+the same tab. The first line of that entry:
+
+| `injured_days` | First line |
+|---|---|
+| 3 | `Strategos Korrath (Injured: 3 days)` |
+| 2 | `Strategos Korrath (Injured: 2 days)` |
+| 1 | `Strategos Korrath (Injured: 1 day)` |
+| 0 | `Strategos Korrath` |
+
+Every other text is that of T15 in all four rows. A refresh does not change `injured_days`.
+
+Then set the `injured_days` of `korrath` to 1 and their `current_task` to `quota`, which only
+a test can do, and assign `vex` to `quota`. The first lines are
+`Administrator Vex (Working on: Foundry Quota)`, `Strategos Korrath (Injured: 1 day)` and
+`Courtier Illyana`.
 
 **Tasks: `tests/test_tasks_tab.gd`** (M8, M9)
 
@@ -909,6 +1108,34 @@ same. Assign `illyana` to `audit` in the game, tick five times and refresh. The
 task box has two choices, its `text` is still
 `Test Action: Administrative Audit`, and Assign still sends `illyana` and `audit`.
 Refresh with a new `GameState`: three choices, and the audit is the selected one.
+No threat forms in those five days.
+
+**T48, the response task, and what is left when it goes.** Seed 2 game, one tab. The tests
+add and remove the task themselves, with
+`add_task("response", <name>, Subordinate.GovernanceArea.SECURITY, <required>, <description>,
+-1, -1, 0, true)`. Refresh after each step, and then press Assign.
+
+| Step | `%List` | Task box: choices, `selected`, `text` | Assign sends |
+|---|---|---|---|
+| Add `Stop the Gang Raid`, 12, `Test one`. Set its progress to 5. Assign `korrath`, then `vex`, to `response` | four entries; the last is the one below | 4, -1, `""` | `""`, `""` |
+| Choose Strategos Korrath, and the fourth task | the same | 4, 3, `Stop the Gang Raid` | `korrath`, `response` |
+| Set the `injured_days` of `korrath` to 3 | the same | the same; the subordinate box still has three choices, with Korrath selected | the same |
+| Remove the last task from `tasks` | three entries | 3, -1, `Stop the Gang Raid` | the same |
+| Add `Put Down the Riot`, 24, `Test two` | four entries; the last is `Put Down the Riot (Security)`, `0/24 (0.0%)`, `Description: Test two` | 4, 3, `Put Down the Riot` | the same |
+| Remove the last task again | three entries | 3, -1, `Put Down the Riot` | the same |
+| Refresh with a new `GameState` | those of T17 | 3, -1, `Put Down the Riot` | the same |
+
+The entry in the first step is exactly:
+
+```
+Stop the Gang Raid (Security)
+5/12 (41.7%)
+Assigned to: Strategos Korrath, Administrator Vex
+Description: Test one
+```
+
+If the box shows `Stop the Gang Raid` after the sixth step, the tab kept the name of the
+first threat.
 
 **Events Log: `tests/test_events_tab.gd`** (M10)
 
@@ -943,14 +1170,20 @@ means the
 text of the day label. "Message" means the title and text of `%MessageDialog`,
 compared whole. The dialog keeps its last title and text after it is closed, so
 set both to `""` before a step that must not show a message. "The hunger line" is the
-text of `%HungerLabel`, and "1 of 3" stands for `[!] Hungry Days in a Row: 1 of 3`.
+text of `%HungerLabel`, and "1 of 3" stands for `[!] Hungry Days in a Row: 1 of 3`. "The
+threat line" and "the freeze line" are the texts of `%ThreatLabel` and `%FreezeLabel`.
 
-With this seed, and while nobody works on a paying task, the city goes hungry on Day 12
-and starves on Day 14. Tests that go further set Biologics to 1000 after `start`.
+With this seed, and while nobody works on a paying task, the city goes hungry on Day 14
+and starves on Day 16. Tests that go further set Biologics to 1000 after `start`.
+
+In T24 to T44 no threat forms before the game ends or a new one starts, except in the last
+two rows of T35: a small bandit raid forms there on Day 2, because the city is hungry. It
+does not change what those rows check. T49 to T54 are the ones about threats.
 
 **T24, launch.** `%Tabs` has the titles `Resources`, `Subordinates`, `Tasks` and
 `Events Log`, and the first is open. Day is `Day 1`, and the texts of T11 (first
-row), T12 (first row), T14, T15, T17 and T36 (step 1) are shown.
+row), T12 (first row), T14, T15, T17 and T36 (step 1) are shown. The threat and freeze
+lines are empty.
 
 **T25, the clock table.** In order, on one screen:
 
@@ -1003,10 +1236,10 @@ Play, then call `_process(2.0)` five times. After each call:
 | Call | Day | Tribute line | Audit | Materials | Biologics | Minerals |
 |---|---|---|---|---|---|---|
 | 1 | `Day 2` | `Imperial Tribute Due: 6 days (30 Materials)` | `1/5 (20.0%)` | 51 | 27 | 20 |
-| 2 | `Day 3` | `Imperial Tribute Due: 5 days (30 Materials)` | `2/5 (40.0%)` | 54 | 24 | 22 |
-| 3 | `Day 4` | `Imperial Tribute Due: 4 days (30 Materials)` | `3/5 (60.0%)` | 55 | 22 | 24 |
-| 4 | `Day 5` | `[!] Imperial Tribute Due: 3 days (30 Materials)` | `4/5 (80.0%)` | 56 | 19 | 24 |
-| 5 | `Day 6` | `[!] Imperial Tribute Due: 2 days (30 Materials)` | not in the list | 58 | 17 | 26 |
+| 2 | `Day 3` | `Imperial Tribute Due: 5 days (30 Materials)` | `2/5 (40.0%)` | 54 | 25 | 20 |
+| 3 | `Day 4` | `Imperial Tribute Due: 4 days (30 Materials)` | `3/5 (60.0%)` | 56 | 22 | 22 |
+| 4 | `Day 5` | `[!] Imperial Tribute Due: 3 days (30 Materials)` | `4/5 (80.0%)` | 59 | 20 | 22 |
+| 5 | `Day 6` | `[!] Imperial Tribute Due: 2 days (30 Materials)` | not in the list | 61 | 17 | 22 |
 
 The hunger line is empty after every call. The log then shows exactly:
 
@@ -1029,8 +1262,8 @@ message and press Single Tick three times:
 | Day | Foundry Quota: progress and `Assigned to:` line | Materials | Biologics | Minerals |
 |---|---|---|---|---|
 | `Day 2` | `7/15 (46.7%)`, `Assigned to: Administrator Vex` | 51 | 28 | 20 |
-| `Day 3` | `12/15 (80.0%)`, `Assigned to: Administrator Vex` | 52 | 25 | 21 |
-| `Day 4` | `0/15 (0.0%)`, no such line | 67 | 22 | 21 |
+| `Day 3` | `12/15 (80.0%)`, `Assigned to: Administrator Vex` | 53 | 26 | 22 |
+| `Day 4` | `0/15 (0.0%)`, no such line | 67 | 24 | 24 |
 
 On `Day 4` the Tasks tab is exactly that of T17 and the Subordinates tab exactly that of
 T15. No message was set by a tick. The boxes still show `Administrator Vex` and
@@ -1039,19 +1272,19 @@ T15. No message was set by a tick. The boxes still show `Administrator Vex` and
 ```
 Day 2: Administrator Vex made 7 progress on Foundry Quota
 Day 3: Administrator Vex made 5 progress on Foundry Quota
-Day 4: Administrator Vex made 6 progress on Foundry Quota
+Day 4: Administrator Vex made 5 progress on Foundry Quota
 Day 4: Task 'Foundry Quota' completed! +12 Materials.
 ```
 
 Press Assign once, touching neither box: the same success message, and the entry has
 `Assigned to: Administrator Vex` again at `0/15 (0.0%)`. Clear the message and press
-Single Tick twice. After the first, the progress is `12/15 (80.0%)`. After the second,
-the Tasks tab is that of T17 again, the resources are 81, 17 and 23, and the log has
+Single Tick twice. After the first, the progress is `7/15 (46.7%)`. After the second,
+the Tasks tab is that of T17 again, the resources are 83, 20 and 26, and the log has
 these three more lines:
 
 ```
-Day 5: Administrator Vex made 12 progress on Foundry Quota
-Day 6: Administrator Vex made 10 progress on Foundry Quota
+Day 5: Administrator Vex made 7 progress on Foundry Quota
+Day 6: Administrator Vex made 11 progress on Foundry Quota
 Day 6: Task 'Foundry Quota' completed! +12 Materials.
 ```
 
@@ -1081,13 +1314,13 @@ once, on a new screen, with four presses of Single Tick.
 
 | Materials at the start | After the fourth tick | Message | Clock controls |
 |---|---|---|---|
-| 23 | `Day 5`, `Materials: 29` | `Low Materials`: `The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 29.` | `Play`, `Speed: Slow (paused)`, only Slow disabled, both ways |
-| 24 | `Day 5`, `Materials: 30` | none | With Play: `Pause`, `Speed: Slow`. By hand: `Play`, `Speed: Slow (paused)`. |
+| 20 | `Day 5`, `Materials: 29` | `Low Materials`: `The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 29.` | `Play`, `Speed: Slow (paused)`, only Slow disabled, both ways |
+| 21 | `Day 5`, `Materials: 30` | none | With Play: `Pause`, `Speed: Slow`. By hand: `Play`, `Speed: Slow (paused)`. |
 
 No message is set by the first three ticks. In both rows the tribute line after the
 fourth is `[!] Imperial Tribute Due: 3 days (30 Materials)`.
 
-**T31, once per tribute.** Start with 23 Materials and 1000 Biologics. Press Fast, press
+**T31, once per tribute.** Start with 20 Materials and 1000 Biologics. Press Fast, press
 Play and call `_process(0.5)` four times: the alert of T30, with `Play` and
 `Speed: Fast (paused)`. Clear the message, then:
 
@@ -1096,10 +1329,10 @@ Play and call `_process(0.5)` four times: the alert of T30, with `Play` and
 | `_process(10.0)` | `Day 5` | `[!] Imperial Tribute Due: 3 days (30 Materials)` | 29 | none |
 | Assign Courtier Illyana to the audit | `Day 5` | the same | 29 | only the assignment message; clear it |
 | Press Play, `_process(0.5)` | `Day 6` | `[!] Imperial Tribute Due: 2 days (30 Materials)` | 31 | none |
-| `_process(0.5)` | `Day 7` | `[!] Imperial Tribute Due: 1 day (30 Materials)` | 34 | none |
+| `_process(0.5)` | `Day 7` | `[!] Imperial Tribute Due: 1 day (30 Materials)` | 32 | none |
 | `_process(0.5)` | `Day 8` | `Imperial Tribute Due: 10 days (40 Materials)` | 5 | none |
-| `_process(0.5)` six times | `Day 14` | `Imperial Tribute Due: 4 days (40 Materials)` | 15 | none after any of them |
-| `_process(0.5)` | `Day 15` | `[!] Imperial Tribute Due: 3 days (40 Materials)` | 18 | `Low Materials`: `The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 18.` |
+| `_process(0.5)` six times | `Day 14` | `Imperial Tribute Due: 4 days (40 Materials)` | 18 | none after any of them |
+| `_process(0.5)` | `Day 15` | `[!] Imperial Tribute Due: 3 days (40 Materials)` | 19 | `Low Materials`: `The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 19.` |
 
 The clock runs from the third row to the row for `Day 14`. After the last row it is
 paused: `Play` and `Speed: Fast (paused)`.
@@ -1110,20 +1343,21 @@ once, on a new screen, with Single Tick.
 
 | Materials at the start | After the 14th tick | Message | Clock controls |
 |---|---|---|---|
-| 44 | `Day 15`, `Materials: 39` | `Low Materials`: `The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 39.` | `Play`, `Speed: Slow (paused)`, both ways |
-| 45 | `Day 15`, `Materials: 40` | none | With Play: `Pause`, `Speed: Slow`. By hand: `Play`, `Speed: Slow (paused)`. |
+| 40 | `Day 15`, `Materials: 39` | `Low Materials`: `The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 39.` | `Play`, `Speed: Slow (paused)`, both ways |
+| 41 | `Day 15`, `Materials: 40` | none | With Play: `Pause`, `Speed: Slow`. By hand: `Play`, `Speed: Slow (paused)`. |
 
 No message is set by the first 13 ticks. In both rows the tribute line after the last is
 `[!] Imperial Tribute Due: 3 days (40 Materials)`.
 
 **T32, game over by a missed tribute.** Set `game.resources.materials` to 0 after
-`start`. Press Single Tick three times. Choose Courtier Illyana and the audit, and press Assign. Press
-Play and call `_process(2.0)`: `Day 5`, and the alert, ending in `you have 6.`
+`start`. Press Single Tick three times. Choose Courtier Illyana and the audit, and press
+Assign. Press
+Play and call `_process(2.0)`: `Day 5`, and the alert, ending in `you have 9.`
 Clear the message, press Play, and call `_process(2.0)` twice: `Day 7`, no message.
 Call it once more:
 
-- `Day 8`, `[!] Imperial Tribute Due: 0 days (30 Materials)`, `Materials: 12`,
-  `Biologics: 12`, `Minerals: 27`, and an empty hunger line;
+- `Day 8`, `[!] Imperial Tribute Due: 0 days (30 Materials)`, `Materials: 15`,
+  `Biologics: 12`, `Minerals: 24`, and an empty hunger line;
 - the message `Game Over`: `The Imperial tribute was not paid. The game is over.
   Press New Game to play again.` (one line, with single spaces);
 - `Play`, `Speed: Slow (paused)`; Play/Pause, Slow, Normal, Fast, Single Tick and
@@ -1140,11 +1374,12 @@ Day 8: WARNING: Failed to pay Imperial tribute! Consequences incoming...
 ```
 
 **T33, blocked controls.** Go on from T32. Choose Administrator Vex, who is free, and
-Foundry Quota, and clear the message. Then press
-Play/Pause, Slow, Normal, Fast, Single Tick and Assign, one at a time, with
-`_process(10.0)` after each. After each one, these are all as they were: the day,
-the resources, the log, the status lines, the texts of the Subordinates and Tasks tabs, the clock
-controls, `clock.speed`, `clock.running` and `game.rng.state`. No message is set.
+Foundry Quota, and clear the message. Then press Play/Pause, Slow, Normal, Fast, Single
+Tick and Assign, one at a time, with `_process(10.0)` after each. After each one, these
+are all as they were: the day, the resources, the log, all seven status lines, the texts
+of the Subordinates and Tasks tabs, the clock controls, `clock.speed`, `clock.running`,
+`game.rng.state`, `game.threat`, `game.frozen_days` and everyone's `injured_days`. No
+message is set.
 
 **T34, New Game after game over.** Go on from T33.
 
@@ -1157,29 +1392,30 @@ controls, `clock.speed`, `clock.running` and `game.rng.state`. No message is set
   `Speed: Fast`.
 
 **T40, game over by famine.** Change nothing after `start` and assign nobody. Press Play
-and call `_process(2.0)` 13 times.
+and call `_process(2.0)` 15 times.
 
 | Call | Day | Hunger line | Materials | Biologics | Minerals | Message |
 |---|---|---|---|---|---|---|
-| 10 | `Day 11` | empty | 37 | 0 | 32 | none |
-| 11 | `Day 12` | 1 of 3 | 38 | 0 | 34 | none |
-| 12 | `Day 13` | 2 of 3 | 40 | 0 | 36 | none |
-| 13 | `Day 14` | 3 of 3 | 42 | 0 | 37 | `Game Over`: `The city starved. The game is over. Press New Game to play again.` |
+| 12 | `Day 13` | empty | 47 | 1 | 29 | none |
+| 13 | `Day 14` | 1 of 3 | 48 | 0 | 29 | none |
+| 14 | `Day 15` | 2 of 3 | 49 | 0 | 30 | none |
+| 15 | `Day 16` | 3 of 3 | 52 | 0 | 31 | `Game Over`: `The city starved. The game is over. Press New Game to play again.` |
 
-The clock still runs after call 12: `Pause`, `Speed: Slow`. After call 13:
+Before call 12 the hunger line is empty and there is no message. The clock still runs after
+call 14: `Pause`, `Speed: Slow`. After call 15:
 
-- the tribute line is `Imperial Tribute Due: 4 days (40 Materials)`, and the population
-  and food lines are those of T36, step 1;
+- the tribute line is `[!] Imperial Tribute Due: 2 days (40 Materials)`, the population
+  and food lines are those of T36, step 1, and the threat and freeze lines are empty;
 - the clock controls and the disabled buttons are those listed in T32;
 - the log is exactly:
 
 ```
 Day 8: Imperial tribute of 30 Materials paid.
-Day 11: Food riots in the lower sectors - biologics consumed.
-Day 12: The city went hungry. It needed 4 Biologics and had 1.
-Day 13: The city went hungry. It needed 4 Biologics and had 2.
 Day 14: The city went hungry. It needed 4 Biologics and had 2.
-Day 14: FAMINE: The city has starved.
+Day 14: Heretic cell discovered in the manufacturing district.
+Day 15: The city went hungry. It needed 4 Biologics and had 2.
+Day 16: The city went hungry. It needed 4 Biologics and had 1.
+Day 16: FAMINE: The city has starved.
 ```
 
 Clear the message and call `show_waiting_message()`: none. The game-over message came
@@ -1188,30 +1424,31 @@ once.
 **T41, blocked controls and New Game after a famine.** Go on from T40.
 
 - Do the steps of T33. The result is the same: nothing changes and no message is set.
-- Press New Game and emit `canceled`: still `Day 14`, with the same buttons disabled.
+- Press New Game and emit `canceled`: still `Day 16`, with the same buttons disabled.
 - Press New Game and emit `confirmed`: `Day 1`,
-  `Imperial Tribute Due: 7 days (30 Materials)`, an empty hunger line, resources 50, 30
-  and 20, an empty log, the tasks of T17, `Speed: Slow (paused)`, only Slow disabled,
+  `Imperial Tribute Due: 7 days (30 Materials)`, empty hunger, threat and freeze lines,
+  resources 50, 30 and 20, an empty log, the tasks of T17, `Speed: Slow (paused)`, only
+  Slow disabled,
   Assign enabled, and no message.
 - Press Assign: `Assignment`: `Administrator Vex assigned to Foundry Quota`. Press Play
   and `_process(2.0)`: `Day 2`.
 
-**T42, a full meal clears the hunger line.** Press Single Tick 10 times: `Day 11`. Choose
-Administrator Vex and Hydroponics Harvest, press Assign and clear the message. Press
+**T42, a full meal clears the hunger line.** Press Single Tick 13 times: `Day 14`, 1 of 3.
+Choose Administrator Vex and Hydroponics Harvest, press Assign and clear the message. Press
 Single Tick twice:
 
 | Day | Hunger line | Hydroponics Harvest | Materials | Biologics | Minerals | Message |
 |---|---|---|---|---|---|---|
-| `Day 12` | 1 of 3 | `6/15 (40.0%)` | 40 | 0 | 34 | none |
-| `Day 13` | empty | `0/15 (0.0%)` | 41 | 9 | 35 | none |
+| `Day 15` | 2 of 3 | `10/15 (66.7%)` | 50 | 0 | 29 | none |
+| `Day 16` | empty | `0/15 (0.0%)` | 53 | 10 | 30 | none |
 
 The last four lines of the log are:
 
 ```
-Day 12: Administrator Vex made 6 progress on Hydroponics Harvest
-Day 12: The city went hungry. It needed 4 Biologics and had 1.
-Day 13: Administrator Vex made 9 progress on Hydroponics Harvest
-Day 13: Task 'Hydroponics Harvest' completed! +12 Biologics.
+Day 15: Administrator Vex made 10 progress on Hydroponics Harvest
+Day 15: The city went hungry. It needed 4 Biologics and had 1.
+Day 16: Administrator Vex made 10 progress on Hydroponics Harvest
+Day 16: Task 'Hydroponics Harvest' completed! +12 Biologics.
 ```
 
 **T44, famine on a day that has something else.** For each row, start a new screen, set
@@ -1228,7 +1465,7 @@ message and calling `show_waiting_message()` shows no alert. In the second there
 tribute line in the log.
 
 **T35, waiting messages.** Set a dialog's `visible` directly to stand for an open
-window. Each row starts with a new screen, 23 Materials and three presses of Single
+window. Each row starts with a new screen, 20 Materials and three presses of Single
 Tick, except the last two.
 
 | Steps | Message |
@@ -1244,12 +1481,236 @@ Tick, except the last two.
 
 Rows that begin with "then" go on from the row above.
 
+**Threats on the main screen** (M1, M2, M7 to M10, M13, M16)
+
+These use a day seed. "Response" is the last entry of the Tasks tab. No tick sets a message
+in T49 to T52, and the clock controls do not change at a tick.
+
+**T49, a threat forms: panel, list and log on the same tick.** For each row, start a new
+screen, set the day seed, press Play and call `_process(2.0)` once: `Day 2`.
+
+| Day seed | Threat line | Response: name and progress | Resources |
+|---|---|---|---|
+| 63 | `[!] Threat: small underhive gang raid, strikes in 3 days` | `Stop the Gang Raid (Security)`, `0/12 (0.0%)` | 52, 27, 20 |
+| 24 | `[!] Threat: large underhive gang raid, strikes in 4 days` | `Stop the Gang Raid (Security)`, `0/24 (0.0%)` | 51, 28, 21 |
+| 85 | `[!] Threat: small outland bandit raid, strikes in 3 days` | `Stop the Bandit Raid (Security)`, `0/12 (0.0%)` | 51, 27, 21 |
+| 2 | `[!] Threat: large outland bandit raid, strikes in 4 days` | `Stop the Bandit Raid (Security)`, `0/24 (0.0%)` | 52, 28, 20 |
+| 18 | `[!] Threat: small riot, strikes in 3 days` | `Put Down the Riot (Security)`, `0/12 (0.0%)` | 51, 27, 21 |
+| 480 | `[!] Threat: large riot, strikes in 4 days` | `Put Down the Riot (Security)`, `0/24 (0.0%)` | 51, 27, 20 |
+
+- The Tasks tab has four entries: the three of T17, then the response task, whose third and
+  last line is its description. The task box has four choices, and nothing is chosen.
+- The log is exactly one line, for example, with day seed 63:
+  `Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.`
+- The freeze line is empty, the clock still runs (`Pause`, `Speed: Slow`), and there is no
+  message.
+
+**T50, moving busy subordinates, two workers, and a threat averted.** Day seed 118. Press
+Single Tick: `Day 2`, and
+`[!] Threat: small outland bandit raid, strikes in 3 days`. Assign Strategos Korrath, then
+Administrator Vex, to Foundry Quota. Then:
+
+| Step | Threat line | Foundry Quota: progress, `Assigned to:` | Response: progress, `Assigned to:` |
+|---|---|---|---|
+| Single Tick, `Day 3` | `... strikes in 2 days` | `7/15 (46.7%)`, `Strategos Korrath, Administrator Vex` | `0/12 (0.0%)`, no such line |
+| Assign Strategos Korrath to Stop the Bandit Raid | the same | `7/15 (46.7%)`, `Administrator Vex` | `0/12 (0.0%)`, `Strategos Korrath` |
+| Single Tick, `Day 4` | `... strikes in 1 day` | `12/15 (80.0%)`, `Administrator Vex` | `4/12 (33.3%)`, `Strategos Korrath` |
+| Assign Administrator Vex to Stop the Bandit Raid | the same | `12/15 (80.0%)`, no such line | `4/12 (33.3%)`, `Strategos Korrath, Administrator Vex` |
+| Single Tick, `Day 5` | empty | `12/15 (80.0%)`, no such line | not in the list |
+
+`...` stands for `[!] Threat: small outland bandit raid,`; the test compares the whole line.
+
+- The two messages are the ordinary ones: `Assignment`:
+  `Strategos Korrath assigned to Stop the Bandit Raid`, and the same with
+  `Administrator Vex`.
+- The first lines of the Subordinates tab, before any tick:
+
+| After the assignment of | Vex | Korrath | Illyana |
+|---|---|---|---|
+| Korrath | `Administrator Vex (Working on: Foundry Quota)` | `Strategos Korrath (Working on: Stop the Bandit Raid)` | `Courtier Illyana` |
+| Vex | `Administrator Vex (Working on: Stop the Bandit Raid)` | the same | the same |
+
+- After `Day 5` the resources are 59, 20 and 22, the Subordinates tab is that of T15, and the
+  Tasks tab has three entries. The task box has three choices, `selected` is -1 and its
+  `text` is `Stop the Bandit Raid`. The subordinate box shows `Administrator Vex`.
+- The log is exactly:
+
+```
+Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.
+Day 3: Strategos Korrath made 2 progress on Foundry Quota
+Day 3: Administrator Vex made 5 progress on Foundry Quota
+Day 4: Administrator Vex made 5 progress on Foundry Quota
+Day 4: Strategos Korrath made 4 progress on Stop the Bandit Raid
+Day 5: Strategos Korrath made 6 progress on Stop the Bandit Raid
+Day 5: Administrator Vex made 3 progress on Stop the Bandit Raid
+Day 5: Task 'Stop the Bandit Raid' completed!
+Day 5: The small outland bandit raid was averted.
+```
+
+- Press Assign, touching neither box: `Assignment Failed`:
+  `Could not assign subordinate to task`. Choose Foundry Quota and press it again:
+  `Assignment`: `Administrator Vex assigned to Foundry Quota`.
+
+**T51, raids that strike.** For each row, start a new screen, set the day seed, press Play and
+call `_process(2.0)` once. Assign Administrator Vex to the response task and clear the
+message. Call `_process(2.0)` until the raid has struck.
+
+*Day seed 63, a small gang raid:*
+
+| Day | Threat line | Response progress | Materials | Biologics | Minerals |
+|---|---|---|---|---|---|
+| `Day 3` | `[!] Threat: small underhive gang raid, strikes in 2 days` | `2/12 (16.7%)` | 55 | 24 | 25 |
+| `Day 4` | `[!] Threat: small underhive gang raid, strikes in 1 day` | `5/12 (41.7%)` | 57 | 21 | 26 |
+| `Day 5` | empty | not in the list | 58 | 3 | 28 |
+
+```
+Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.
+Day 3: Administrator Vex made 2 progress on Stop the Gang Raid
+Day 3: Asteroid mining yields extra minerals!
+Day 4: Administrator Vex made 3 progress on Stop the Gang Raid
+Day 5: Administrator Vex made 2 progress on Stop the Gang Raid
+Day 5: The small underhive gang raid struck and took 15 Biologics.
+```
+
+*Day seed 2, a large bandit raid:*
+
+| Day | Threat line | Response progress | Materials | Biologics | Minerals |
+|---|---|---|---|---|---|
+| `Day 3` | `[!] Threat: large outland bandit raid, strikes in 3 days` | `2/24 (8.3%)` | 54 | 26 | 22 |
+| `Day 4` | `[!] Threat: large outland bandit raid, strikes in 2 days` | `3/24 (12.5%)` | 57 | 23 | 22 |
+| `Day 5` | `[!] Threat: large outland bandit raid, strikes in 1 day` | `6/24 (25.0%)` | 58 | 21 | 24 |
+| `Day 6` | empty | not in the list | 30 | 18 | 24 |
+
+```
+Day 2: THREAT: A large outland bandit raid is forming. It strikes in 4 days.
+Day 3: Administrator Vex made 2 progress on Stop the Bandit Raid
+Day 4: Administrator Vex made 1 progress on Stop the Bandit Raid
+Day 5: Administrator Vex made 3 progress on Stop the Bandit Raid
+Day 6: Administrator Vex made 3 progress on Stop the Bandit Raid
+Day 6: The large outland bandit raid struck and took 30 Materials.
+```
+
+In both, after the strike: the clock still runs, there is no message, the Tasks tab is that
+of T17 and the Subordinates tab that of T15. The task box has three choices, with nothing
+selected, and still shows the name of the response task. Pressing Assign gives the ordinary
+refusal.
+
+**T52, a riot: injury, freeze, refusals, and putting it down.** Day seed 1816443. Set
+Biologics to 1000 after `start`. Press Single Tick three times: `Day 4`. Assign Courtier
+Illyana, then Administrator Vex, to Foundry Quota. After each further Single Tick:
+
+| Day | Threat line: `[!] Threat: small riot, ...` | Freeze line | Foundry Quota: progress, `Assigned to:` | First line of Illyana | Materials | Biologics | Minerals |
+|---|---|---|---|---|---|---|---|
+| `Day 5` | `has lasted 1 day` | empty | `5/15 (33.3%)`, `Administrator Vex` | `Courtier Illyana (Injured: 3 days)` | 60 | 989 | 24 |
+| `Day 6` | `has lasted 2 days` | shown | `13/15 (86.7%)`, `Administrator Vex` | `Courtier Illyana (Injured: 2 days)` | 61 | 986 | 26 |
+| `Day 7` | `has lasted 3 days` | empty | `13/15 (86.7%)`, `Administrator Vex` | `Courtier Illyana (Injured: 1 day)` | 63 | 973 | 28 |
+| `Day 8` | `has lasted 4 days` | empty | `0/15 (0.0%)`, no such line | `Courtier Illyana` | 46 | 958 | 28 |
+
+"Shown" is `[!] Work Frozen: paying tasks will not advance on the next day`. After Days 2, 3
+and 4 the threat line ends in `strikes in 3 days`, `2 days` and `1 day`. The response task
+is at `0/12 (0.0%)` throughout. On every day the subordinate box has three choices, with
+Courtier Illyana among them.
+
+These presses of Assign are made after the tick of the day given. None of the refusals
+changes anything on screen but the message.
+
+| Day | Chosen | Message |
+|---|---|---|
+| 5 | Courtier Illyana and Foundry Quota | `Assignment Failed`: `Courtier Illyana is injured and cannot be assigned for 3 days` |
+| 5 | Courtier Illyana and the audit | the same |
+| 5 | Courtier Illyana and Put Down the Riot | the same |
+| 5 | Administrator Vex, who is busy, and the audit | `Assignment Failed`: `Could not assign subordinate to task` |
+| 6 | Courtier Illyana and Foundry Quota | `Assignment Failed`: `Courtier Illyana is injured and cannot be assigned for 2 days` |
+| 7 | Courtier Illyana and Foundry Quota | `Assignment Failed`: `Courtier Illyana is injured and cannot be assigned for 1 day` |
+| 8 | Courtier Illyana and Foundry Quota | `Assignment`: `Courtier Illyana assigned to Foundry Quota` |
+| 8 | Strategos Korrath and Put Down the Riot | `Assignment`: `Strategos Korrath assigned to Put Down the Riot` |
+| 8 | Administrator Vex and Put Down the Riot | `Assignment`: `Administrator Vex assigned to Put Down the Riot` |
+
+Press Single Tick twice more:
+
+| Day | Threat line | Freeze line | Foundry Quota | Response | Materials | Biologics | Minerals |
+|---|---|---|---|---|---|---|---|
+| `Day 9` | `[!] Threat: small riot, has lasted 5 days` | shown | `9/15 (60.0%)`, `Assigned to: Courtier Illyana` | `9/12 (75.0%)`, `Assigned to: Strategos Korrath, Administrator Vex` | 48 | 956 | 29 |
+| `Day 10` | empty | empty | the same | not in the list | 50 | 954 | 31 |
+
+The log is then exactly:
+
+```
+Day 2: THREAT: A small riot is forming. It strikes in 3 days.
+Day 5: Courtier Illyana made 3 progress on Foundry Quota
+Day 5: Administrator Vex made 2 progress on Foundry Quota
+Day 5: The small riot has broken out.
+Day 5: The riot injured Courtier Illyana, who cannot be assigned for 3 days.
+Day 6: Administrator Vex made 8 progress on Foundry Quota
+Day 6: The riot froze work. Paying tasks will not advance tomorrow.
+Day 7: The riot destroyed 10 Biologics.
+Day 8: Administrator Vex made 6 progress on Foundry Quota
+Day 8: Task 'Foundry Quota' completed! +12 Materials.
+Day 8: The riot destroyed 12 Biologics.
+Day 8: Imperial tribute of 30 Materials paid.
+Day 9: Courtier Illyana made 9 progress on Foundry Quota
+Day 9: Strategos Korrath made 8 progress on Put Down the Riot
+Day 9: Administrator Vex made 1 progress on Put Down the Riot
+Day 9: The riot froze work. Paying tasks will not advance tomorrow.
+Day 10: Strategos Korrath made 7 progress on Put Down the Riot
+Day 10: Task 'Put Down the Riot' completed!
+Day 10: The small riot was put down after 5 days.
+```
+
+**T53, game over with a riot, a freeze and an injury, then New Game.** Do T52 up to `Day 5`,
+without its extra presses of Assign. Set Materials to 0 and `tribute.days_until_due` to 1.
+Assign Strategos Korrath to Put Down the Riot, clear the message and press Single Tick:
+
+- `Day 6`, `[!] Imperial Tribute Due: 0 days (30 Materials)`, and the message for a missed
+  tribute of T32, once;
+- `[!] Threat: small riot, has lasted 2 days`, and the freeze line is shown;
+- the response task is at `5/12 (41.7%)` with `Assigned to: Strategos Korrath`, Foundry Quota
+  at `13/15 (86.7%)` with `Assigned to: Administrator Vex`, and Illyana's first line is
+  `Courtier Illyana (Injured: 2 days)`;
+- resources 3, 987 and 24, and the buttons of T32;
+- the last three lines of the log are:
+
+```
+Day 6: Strategos Korrath made 5 progress on Put Down the Riot
+Day 6: The riot froze work. Paying tasks will not advance tomorrow.
+Day 6: WARNING: Failed to pay Imperial tribute! Consequences incoming...
+```
+
+Then do the steps of T33: nothing changes. For this test, leave the boxes as they are, with
+Strategos Korrath and Put Down the Riot chosen. Press New Game and emit `confirmed`:
+
+- `Day 1`, empty hunger, threat and freeze lines, resources 50, 30 and 20, an empty log and no
+  message;
+- the Tasks tab is that of T17, the first lines of the Subordinates tab are the three names
+  alone, and `threat` is `null`;
+- the task box has three choices, `selected` is -1, and its `text` is `Put Down the Riot`.
+  Pressing Assign gives the ordinary refusal. With Foundry Quota chosen instead it gives
+  `Assignment`: `Strategos Korrath assigned to Foundry Quota`.
+
+**T54, a famine with a threat open.** Day seed 63. Press Single Tick: `Day 2`. Assign Strategos
+Korrath to Stop the Gang Raid and clear the message. Set `population.hungry_days` to 2 and
+Biologics to 0, and press Single Tick: `Day 3`, 3 of 3, and the famine message of T40.
+
+- The threat line is still `[!] Threat: small underhive gang raid, strikes in 3 days`. The
+  response task is at `11/12 (91.7%)` with `Assigned to: Strategos Korrath`.
+- Resources are 53, 0 and 22. The log is exactly:
+
+```
+Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.
+Day 3: Strategos Korrath made 11 progress on Stop the Gang Raid
+Day 3: The city went hungry. It needed 4 Biologics and had 1.
+Day 3: FAMINE: The city has starved.
+```
+
 **By reading the code** (M1). No file in `scripts/ui/`, nor `scripts/main.gd`,
 sets a field of a simulation object or calls one of its methods that changes
 state, other than the three calls in M1. None of them compares the days left or
 the Materials held to decide on the alert or the end of the game, or compares the
 hungry days with the limit: the main screen asks the three questions in M1, the Tasks
-tab asks `is_game_over()`, and the clock controls use only their argument. The food
+tab asks `is_game_over()`, and the clock controls use only their argument. `injured_days` is
+read only in the Subordinates tab, for the text of an entry, and in `scripts/main.gd` after
+the call in M1 has returned `false`, for the text of the message. Nothing opens a window or
+stops the clock because of a threat. The food
 needed and the limit are not written out as numbers. Nothing in `scripts/sim/` names a file or class
 from the interface.
 
@@ -1286,16 +1747,18 @@ exactly the same.
 | S8, New Game while scrolled up | Set `bar.value` to 100, confirm New Game, add 3 entries, then 97 more. Do it again with Resources open from just after the scrolling until all the entries are added. | With 3 entries all are visible. With 100, at the end, both times. |
 | S9, long entries | Add an entry of 200 words while scrolled up, and another while at the end. | Not moved; at the end |
 
-**The hunger line (M2).** Add `scenes/main.tscn` to `root` and call `start` with seed 2.
+**The lines that come and go (M2).** Add `scenes/main.tscn` to `root` and call `start` with seed 2.
 
 | Check | Steps | Expected |
 |---|---|---|
-| H1 | Set Biologics to 0. Open Events Log, add 200 entries as above, and set `bar.value` to 500. Press Single Tick twice, set Biologics to 50 and press it again. | The hunger line is empty, 1 of 3, 2 of 3, empty. `%Tabs.global_position`, `%Tabs.size` and `bar.value` are the same all four times. |
+| H1 | Set Biologics to 0. Open Events Log, add 200 entries as above, and set `bar.value` to 500. Press Single Tick twice, set Biologics to 50 and press it again. | The hunger line is empty, 1 of 3, 2 of 3, empty. A small bandit raid also shows from the first tick on. `%Tabs.global_position`, `%Tabs.size` and `bar.value` are the same all four times. |
+| H2 | Set day seed 1816443 and Biologics to 1000. Open Events Log, add 200 entries, and set `bar.value` to 500. Press Single Tick six times. | The threat line is empty, then for a small riot `strikes in 3 days`, `2 days`, `1 day`, `has lasted 1 day`, `2 days`, `3 days`. The freeze line is shown after the fourth tick only. The position and size of `%Tabs` and of `%ClockPanel`, and `bar.value`, are the same all seven times. No window opens. |
 
 **Windows (M15).** Add `scenes/main.tscn` to `root`, call `start` with seed 2, set
 Materials to 0 and press Single Tick three times. The next tick brings the alert,
 and three more after it bring the end of the game. For W7 and W8, set Biologics to 0
-instead and press Single Tick twice; the next tick brings the famine. No step may print an error.
+instead and press Single Tick twice; the next tick brings the famine. A small bandit raid is
+on screen by then, and changes nothing here. No step may print an error.
 
 | Check | Steps | Expected |
 |---|---|---|
@@ -1330,13 +1793,17 @@ Run the game in a window.
   text stays still while the clock runs, and the first entry can be reached. Back
   at the end, the view follows again.
 - **P8.** Lists do not flicker or show old and new entries together on Fast.
-- **P9.** All five status lines can be read. Nothing below them moves when the hunger line
-  appears or goes away.
+- **P9.** All seven status lines can be read, and none is cut off. Nothing below them moves
+  when the hunger, threat or freeze line appears or goes away.
+- **P10.** An injured subordinate can be told from a busy one at a glance on the
+  Subordinates tab.
 
 ### Walkthrough for a person
 
 Dice pools, needs and resource amounts differ each time, because the generator is
-randomized.
+randomized. A threat can form on any day. Until step 20 ignore it, unless a step says
+otherwise. If a riot freezes work or injures someone a step needs, start again with New
+Game.
 
 **Tasks and payouts**
 
@@ -1379,9 +1846,9 @@ randomized.
 **Famine: assign nobody**
 
 13. **Hunger.** Press Single Tick until the status shows
-    `[!] Hungry Days in a Row: 1 of 3`. This usually takes until about Day 14. No message
+    `[!] Hungry Days in a Row: 1 of 3`. This usually takes until about Day 13. No message
     appears, the tabs do not move, and the log says that the city went hungry. (In about
-    2 games in 100 the `Low Materials` message comes on Day 15. Close it and go on.)
+    9 games in 100 the `Low Materials` message comes on Day 15. Close it and go on.)
 14. **Famine behind a window.** Press Single Tick once more: `2 of 3`. Press Play, then
     New Game, and leave the question open. After one more day the clock stops at `3 of 3`.
     Answer No: the message says `The city starved.`
@@ -1394,7 +1861,8 @@ randomized.
 
 17. **Harvest only.** On Subordinates, find the one with the best Logistics dice. Assign
     that one to `Hydroponics Harvest`, and again after each payout. Nobody works on
-    Foundry Quota. Use Slow, or Single Tick.
+    Foundry Quota. When a threat forms, put the other two on its task. Use Slow, or Single
+    Tick.
 18. **Alert.** On Day 25, or in some games Day 15, the clock pauses and the
     `Low Materials` message names 3 days, the amount due and the Materials you hold. Close
     it and press Play. It does not come back before that tribute.
@@ -1402,10 +1870,59 @@ randomized.
     in time. The message says `The Imperial tribute was not paid.`, and the last line of
     the log is the missed tribute.
 
-In 1,000 seeded games played as in steps 13 to 15, all ended in famine, between Day 9 and
-Day 18 and half of them by Day 16. In 1,000 played as in steps 17 to 19, with the task
-assigned again on the day of each payout, 995 brought the alert and ended in a missed
-tribute, 988 of them on Day 28 and the other 7 on Day 18.
+**Threats: seeing one, answering it, ignoring one**
+
+20. **Wait for one.** Press New Game and Yes. Put the subordinate with the best Logistics
+    dice on `Hydroponics Harvest`, the second best on `Foundry Quota` and the third on
+    `Hydroponics Harvest`. Assign each again after a payout. Press Single Tick until the
+    status shows a line that starts with `[!] Threat:`.
+    **If none has formed yet,** go on: no day is certain to bring one. About half the games
+    have one by Day 10 and four in five by Day 20. If the game ends first, press New Game
+    and do this step again.
+21. **See it.** The line names the size, the kind and 3 days for a small one or 4 for a large
+    one. No message appears. The last line of the log, or the one before a tribute or an
+    event, starts with `THREAT:` and says the same. On Tasks, a Security task is last in the
+    list, at 0 of 12 or 0 of 24.
+22. **Answer it.** Choose a subordinate who is working, and the new task, and press Assign.
+    The message is the usual one. That subordinate is now on the new task in both tabs, and
+    the task they left has kept its progress. Do the same with the other two.
+23. **Averted.** Press Single Tick. Each day the line counts down, to `1 day` at the end, and
+    the task gains progress. When it is finished, the line is empty, the task is gone, all
+    three are free, and the log says that the threat was averted. The task box still shows
+    the name of the task, and pressing Assign says
+    `Could not assign subordinate to task`. (If a new threat formed that very day, the line,
+    the list and the box show that one instead.)
+24. **Ignore one.** Go on as in step 20 until the next threat, and leave its task alone.
+    After `1 day`, press Single Tick once more.
+    - *A raid:* the line is empty, the task is gone, and the log says what was taken.
+    - *A riot:* the line says `has lasted 1 day`, and the task stays.
+
+    If it was a raid, wait for another threat, until you have seen a riot.
+25. **A riot goes on.** Keep pressing Single Tick. The count goes up every day, and the log
+    has one new harm each day. After `The riot froze work.` the line
+    `[!] Work Frozen: paying tasks will not advance on the next day` is there for one day,
+    and on the next day the two paying tasks do not move. The tabs do not move either.
+26. **An injured subordinate.** When the log says that the riot injured someone, open
+    Subordinates: the name is followed by `(Injured: 3 days)`, with no task. On Tasks, that
+    name is still in the box. Choose it and any task, and press Assign: the message says who
+    is injured and for how many days. Press Single Tick three times. The tab says `2 days`,
+    then `1 day`, then nothing, and Assign works again.
+    If the city starves before anyone is hurt, start again from step 20.
+27. **Put it down,** if the riot still lasts: assign everyone who is not injured to
+    `Put Down the Riot` and press Single Tick until the line is empty. The log says after how
+    many days.
+28. **New Game** during a threat, then Yes. The threat and freeze lines are empty, there are
+    three tasks, and nobody is injured.
+
+Each of these figures is from 1,000 seeded games:
+
+| Played as in | Result |
+|---|---|
+| steps 13 to 15 | all ended in famine, between Day 9 and Day 18, and half of them by Day 15; 94 had the alert, all on Day 15 |
+| steps 17 to 19, assigning the harvester again on the day of a payout or a recovery | 993 brought the alert and ended in a missed tribute, 984 of them on Day 28 and 9 on Day 18; the other 7 starved |
+| step 20 | 535 had a threat by Day 10, 794 by Day 20 and 909 by Day 30; in 9 the game ended before any |
+| steps 20 to 23, with all three on the first threat from the day it formed | 990 had one; 987 were averted before the strike, and the 3 others were large |
+| step 20, ignoring every threat | someone was injured in 764, half of those by Day 25; in the other 236 the game ended first |
 
 ## Open questions
 
@@ -1417,7 +1934,8 @@ Each has a default, so none of them blocks the builder.
    open?** The prototype has no code to stop it, but this was read from the code,
    not watched on a real message window. Default: it keeps running.
 3. **Should a finished audit be cleared from the task box?** Default: no, as in the
-   prototype. Assigning it is refused. A paying task never leaves the list.
+   prototype. Assigning it is refused. A paying task never leaves the list. The same
+   default is used for a response task that is gone.
 4. **Is the plain text in place of emoji acceptable?** Default: `[!]`,
    `(fulfilled)` and `(not fulfilled)`.
 5. **Names.** The file, class, method, signal and node names under "Parts that
@@ -1446,3 +1964,21 @@ Each has a default, so none of them blocks the builder.
     so that the tabs do not move when it appears.
 15. **Should other numbers have a comma between thousands?** Default: no, only the
     population.
+16. **Should a threat open a message or stop the clock?** The roadmap asks only for the log
+    and the screen. Default: neither, at any point: forming, strike, outbreak, freeze or
+    injury. On Fast a small threat strikes a second and a half after it is announced.
+17. **Are the texts of the threat and freeze lines right?** Default: as in M2.
+18. **Should the threat line stand out more as the strike comes near?** Default: no. It has
+    the same `[!]` mark from the first day to the last.
+19. **Should a large riot, or the harm it did today, be described further on screen?**
+    Default: no. The size and the days are shown, and the log has the rest.
+20. **Is `(Injured: 3 days)` the right mark?** Default: yes, in place of the current task.
+21. **Should an injured subordinate be left out of the box, or marked in it?** Default:
+    neither. They stay among the choices like a busy one, and the refusal says why.
+22. **Should the message say that a busy subordinate was moved, and from which task?**
+    Default: no. It is the ordinary success message.
+23. **Should the box keep `response` chosen when a new threat forms?** Default: yes. The
+    choice is kept by id, so the box shows the new threat's task, and one press of Assign
+    sends the chosen subordinate there.
+24. **Should the freeze line say which day is lost?** Default: no. It says `on the next day`,
+    which is right only while `Balance.FREEZE_DAYS` is 1.

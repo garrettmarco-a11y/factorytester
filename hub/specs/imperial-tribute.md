@@ -20,6 +20,7 @@ Related specs:
   the game is over.
 - `resources.md`: the Materials stockpile, how subtracting works, the meal and
   famine, and the table of `Balance` constants.
+- `threats.md`: raids and riots. A bandit raid takes Materials, before tribute is handled.
 - `main-screen.md`: how the countdown, the log, the alert and the end of the game
   are shown.
 
@@ -230,7 +231,7 @@ not change it.
   makes `amount` grow, and `failed` stays `true` even if it pays.
 - **Alert, then enough Materials in time.** The tribute is paid as usual. The
   alert has no effect of its own.
-- **The alert is not a forecast.** Income, payouts and events after it can still
+- **The alert is not a forecast.** Income, payouts and raids after it can still
   change whether the tribute is paid, either way.
 
 ## How to test
@@ -241,8 +242,8 @@ whole ticks and need `GameState`. No test needs a scene. `daily-tick.md` tests t
 failing tick in full and the ticks after it.
 
 The values for every test except T7 were checked by running them in Godot 4.8
-stable against a throwaway copy of the simulation with these rules, the meal and
-famine.
+stable against a throwaway copy of the simulation with these rules, the meal, famine, and
+the threats and random events of Stage C.
 
 The tests use plain numbers, not `Balance` constants, so that they catch a wrong
 constant. Tuning one of the four constants means updating them in the same change; see
@@ -318,14 +319,21 @@ function. Check this by reading the code. In the same reading, check that
 `imperial_tribute.gd` takes the four numbers from `Balance` and repeats none of them.
 
 **Whole-tick tests.** For T8 to T11, T13, T15 and T16, make a `GameState`, then set
-its generator's seed. Do each one with seeds 1, 2, 3 and 26; the results hold for any
-seed. With seed 26 the first day has an equipment malfunction, which takes Materials.
-Nobody is assigned to a task.
+its generator's seed. Do each one with seeds 1, 2, 3, 26 and 176; the results hold for any
+seed. Nobody is assigned to a task, so every threat runs its course. With Materials 1000
+before each tick:
 
-- Before every tick, set Materials to the value given, so that income and events
+| Seed | Threats that matter here |
+|---|---|
+| 1, 2, 3 | Bandit raids take Materials on Day 7, 6 and 19 |
+| 26 | A riot forms on Day 2, breaks out on Day 5 and never ends |
+| 176 | Bandit raids take 15 Materials on Days 8 and 28, both tribute days |
+
+- Before every tick, set Materials to the value given, so that income and raids
   cannot change the outcome.
 - **Before every tick, also set Biologics to 1000.** This keeps the city fed.
-  Otherwise a famine ends the longer tests early. Only T15 and T16 set Biologics to
+  Otherwise a famine ends the longer tests early. It is also far more than a riot can
+  destroy in a day. Only T15 and T16 set Biologics to
   0, on purpose.
 - Go on setting both after the game is over.
 - "Tribute lines" are the lines in `events_log` that contain `tribute`.
@@ -404,22 +412,35 @@ each tick, set Materials as below, then call
 
 Use a new game for each row. In both, the tribute lines are the four of T8.
 
-**T14 (R10). Judged when the tick is complete.** Make a `GameState` and replace its
-subordinates with one: id `agent`, name "Test Administrator", each pool one D6, no
-need. Empty `tasks`. Add task `push`, "Last Push", Logistics, required 1, and assign
-`agent`. Set `days_until_due` to 4, Biologics to 1000, and `amount` and Materials as
-below. Set seed 198 and tick once. The day's income is 3 Materials, then an equipment
-malfunction takes 4.
+**T14 (R10). Judged when the tick is complete.** For each row, make a `GameState`, set its
+generator's seed, and set `amount`. Tick four times, with Biologics 1000 before each, and
+Materials 1000 before each of the first three and as below before the fourth. It is then
+Day 5. Nobody is assigned.
 
-| `amount` | Materials before the tick | Materials after | `days_until_due` after | Alert |
-|---|---|---|---|---|
-| 30 | 30 | 29 | 3 | `true` |
-| 30 | 31 | 30 | 3 | `false` |
-| 40 | 40 | 39 | 3 | `true` |
-| 40 | 41 | 40 | 3 | `false` |
+- With seed 85 a small bandit raid forms on Day 2. On Day 5 the income is 3 Materials, and
+  then the raid strikes and takes 15. The log is exactly
+  `Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.` and
+  `Day 5: The small outland bandit raid struck and took 15 Materials.`
+- With seed 3 no threat forms and the log is empty. On Day 5 the income is 3 Materials.
 
-Judging before the event would give `false` for the first and third rows. In every row
-`rng.state` is the same before and after asking.
+| Seed | `amount` | Materials before the fourth tick | Materials after | `days_until_due` after | Alert |
+|---|---|---|---|---|---|
+| 85 | 30 | 41 | 29 | 3 | `true` |
+| 85 | 30 | 42 | 30 | 3 | `false` |
+| 85 | 40 | 51 | 39 | 3 | `true` |
+| 85 | 40 | 52 | 40 | 3 | `false` |
+| 3 | 30 | 26 | 29 | 3 | `true` |
+| 3 | 30 | 27 | 30 | 3 | `false` |
+| 3 | 40 | 36 | 39 | 3 | `true` |
+| 3 | 40 | 37 | 40 | 3 | `false` |
+
+Judging before the raid would give `false` for the first and third rows. Judging before the
+income would give `true` for the sixth and last rows. In every row `rng.state` is the same
+before and after asking.
+
+This test used to lower Materials with an equipment malfunction. That event is retired
+(`hub/decisions.md`, Stage C, "The food riots and equipment malfunction random events are
+retired"), so a bandit raid takes its place.
 
 **T15 (R3, R9, edge cases: starving).** Use a new game for each row. Set
 `population.hungry_days` to 2, Biologics to 0, and `days_until_due` and Materials as
@@ -446,27 +467,16 @@ generator with the same seed. In every row `game_over_cause()` is `FAMINE`, `fai
 
 ## Existing tests that must change
 
-In `tests/test_imperial_tribute.gd`, in the same order as the code:
+In `tests/test_imperial_tribute.gd`:
 
-| Method or helper | What changes |
+| Method or constant | What changes |
 |---|---|
-| `PAID` | Takes the amount as well as the day |
-| `_run` | Also sets Biologics to 1000 before every tick, and also returns `amount` for T8. This keeps T8 to T11 fed |
-| `test_t1_starting_values` | Gains the check of the four `Balance` constants |
-| `test_t3_paid_and_missed` | After a payment, 10 days instead of 30 and `amount` 40 instead of 30. The part for the second tribute is new |
-| `test_t4_counter_below_zero` | After the payment, 10 instead of 30. Gains the check of `amount` |
-| `test_t5_called_again_after_a_miss` | After the payment on day 10, 10 days instead of 30 and `amount` 40 instead of 30 |
-| `test_t6_amount_in_text` | Starts with 105 Materials instead of 50, checks `amount`, and pays a second time |
-| `test_t8_always_paid` | 40 ticks instead of 70, the new countdown and amounts, and paid lines for days 8, 18, 28 and 38 instead of 8, 38 and 68 |
-| `test_t9_always_missed` | Same results. Fed through `_run`, and gains the check of the cause |
-| `test_t10_missing_a_later_tribute` | 26 paid ticks instead of 36, and the miss is on day 28 instead of 38, after two payments. Gains the checks of `amount` and the cause |
-| `test_t11_enough_after_a_miss` | Same results. Fed through `_run`, and gains the check of `amount` |
-| `test_t12_when_the_alert_is_on` | The two single checks at 40 Materials become a full table for `amount` 40 |
-| `test_t13_once_per_tribute` | Materials are set after each tick from the current `amount`, for two runs. Alerts after ticks 4, 14, 24 and 34 instead of 4 and 34 |
-| `test_t14_judged_when_the_tick_is_complete` | Sets Biologics to 1000, and gains the two rows for `amount` 40 |
+| `test_t14_judged_when_the_tick_is_complete` | Fails in Stage C. Gets the setup and the eight rows of T14 above. `_d6` is then unused and is removed |
+| `SEEDS` | Gains 176. Its comment no longer speaks of a malfunction |
 
-`test_t2_countdown` does not change. T15 and T16 are new. The comment at the top of the
-file that lists the tests is updated.
+The other methods pass unchanged: T1 to T6 and T12 run no whole day, and T8 to T11, T13, T15
+and T16 keep every expected value. The list came from running every existing test against
+the throwaway copy.
 
 ## Open questions
 
@@ -484,7 +494,7 @@ Each has a default, so none of them blocks the builder.
 5. **Should the missed line say that the game is over?** Default: no. The text stays
    as it is, "Consequences incoming..." included.
 6. **When is the alert judged?** Default: when the tick that brings the countdown
-   to 3 is complete, so that day's income and event count.
+   to 3 is complete, so that day's income and any raid count.
 7. **Should the alert appear on the day the city starves?** `is_low_materials_alert`
    does not know that the game is over. Default: it stays that way, and the screen
    decides whether to show the alert (`main-screen.md`).

@@ -1,6 +1,6 @@
 extends RefCounted
-## Tests T24 to T28, T30 to T35 and T38 to T44 from hub/specs/main-screen.md, under "Main
-## screen" (rules M1, M3, M5, M9 and M11 to M15).
+## Tests T24 to T28, T30 to T35, T38 to T44 and T49 to T54 from hub/specs/main-screen.md,
+## under "Main screen" (rules M1, M3, M5, M9 and M11 to M16).
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const MAIN := preload("res://scenes/main.tscn")
@@ -29,20 +29,23 @@ const FAMINE := ["Game Over",
 	"The city starved. The game is over. Press New Game to play again."]
 const ALERT_29 := ["Low Materials",
 	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 29."]
-const ALERT_6 := ["Low Materials",
-	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 6."]
-const ALERT_18_OF_40 := ["Low Materials",
-	"The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 18."]
+const ALERT_9 := ["Low Materials",
+	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 9."]
+const ALERT_19_OF_40 := ["Low Materials",
+	"The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 19."]
 const ALERT_39_OF_40 := ["Low Materials",
 	"The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 39."]
 
 ## The lines of the status panel, from top to bottom.
-const STATUS_LABELS := ["%DayLabel", "%TributeLabel", "%PopulationLabel", "%FoodLabel", "%HungerLabel"]
+const STATUS_LABELS := ["%DayLabel", "%TributeLabel", "%PopulationLabel", "%FoodLabel", "%HungerLabel",
+	"%ThreatLabel", "%FreezeLabel"]
 ## The population and food lines, which never change in these tests.
 const POPULATION_LINES := ["Population: 4,000", "Food: 4 Biologics eaten each day"]
 const HUNGER_1 := "[!] Hungry Days in a Row: 1 of 3"
 const HUNGER_2 := "[!] Hungry Days in a Row: 2 of 3"
 const HUNGER_3 := "[!] Hungry Days in a Row: 3 of 3"
+
+const FROZEN := "[!] Work Frozen: paying tasks will not advance on the next day"
 
 ## What _clock_controls gives in each state.
 const SLOW_PAUSED := ["Play", "Speed: Slow (paused)", true, false, false]
@@ -107,7 +110,7 @@ func _hunger(screen: Control) -> String:
 	return _panel_node(screen, "%StatusPanel", "%HungerLabel").text
 
 
-## All five status lines.
+## All seven status lines.
 func _status(screen: Control) -> Array:
 	return STATUS_LABELS.map(
 		func(label: String) -> String: return _panel_node(screen, "%StatusPanel", label).text)
@@ -186,7 +189,8 @@ func test_t24_launch() -> String:
 		_expect("T24 open tab", tabs.current_tab, 0),
 		_expect("T24 day", _day(screen), "Day 1"),
 		_expect("T24 tribute", _tribute(screen), "Imperial Tribute Due: 7 days (30 Materials)"),
-		_expect("T24 population, food and hunger", _status(screen).slice(2), POPULATION_LINES + [""]),
+		_expect("T24 population, food, hunger, threat and freeze", _status(screen).slice(2),
+			POPULATION_LINES + ["", "", ""]),
 		_expect("T24 clock controls", _clock_controls(screen),
 			["Play", "Speed: Slow (paused)", true, false, false]),
 		_expect("T24 resources", _resources(screen),
@@ -410,10 +414,10 @@ func test_t28_walkthrough() -> String:
 
 	var rows := [
 		["Day 2", "Imperial Tribute Due: 6 days (30 Materials)", "1/5 (20.0%)", 51, 27, 20],
-		["Day 3", "Imperial Tribute Due: 5 days (30 Materials)", "2/5 (40.0%)", 54, 24, 22],
-		["Day 4", "Imperial Tribute Due: 4 days (30 Materials)", "3/5 (60.0%)", 55, 22, 24],
-		["Day 5", "[!] Imperial Tribute Due: 3 days (30 Materials)", "4/5 (80.0%)", 56, 19, 24],
-		["Day 6", "[!] Imperial Tribute Due: 2 days (30 Materials)", "not in the list", 58, 17, 26],
+		["Day 3", "Imperial Tribute Due: 5 days (30 Materials)", "2/5 (40.0%)", 54, 25, 20],
+		["Day 4", "Imperial Tribute Due: 4 days (30 Materials)", "3/5 (60.0%)", 56, 22, 22],
+		["Day 5", "[!] Imperial Tribute Due: 3 days (30 Materials)", "4/5 (80.0%)", 59, 20, 22],
+		["Day 6", "[!] Imperial Tribute Due: 2 days (30 Materials)", "not in the list", 61, 17, 22],
 	]
 	for i in rows.size():
 		screen._process(2.0)
@@ -499,10 +503,10 @@ func test_t30_low_materials_alert() -> String:
 	# Each row: Materials at the start, whether Play is used, Materials after the
 	# fourth tick, the message, and the clock controls.
 	var rows := [
-		[23, true, 29, ALERT_29, SLOW_PAUSED],
-		[23, false, 29, ALERT_29, SLOW_PAUSED],
-		[24, true, 30, NO_MESSAGE, SLOW_RUNNING],
-		[24, false, 30, NO_MESSAGE, SLOW_PAUSED],
+		[20, true, 29, ALERT_29, SLOW_PAUSED],
+		[20, false, 29, ALERT_29, SLOW_PAUSED],
+		[21, true, 30, NO_MESSAGE, SLOW_RUNNING],
+		[21, false, 30, NO_MESSAGE, SLOW_PAUSED],
 	]
 	for row in rows:
 		var label := "T30 %d Materials, %s" % [row[0], "Play" if row[1] else "Single Tick"]
@@ -531,7 +535,7 @@ func test_t30_low_materials_alert() -> String:
 
 
 func test_t31_alert_once_per_tribute() -> String:
-	var screen := _screen_with_materials(23)
+	var screen := _screen_with_materials(20)
 	screen.game.resources.biologics = 1000
 	var errors := []
 	var state := func() -> Array:
@@ -563,7 +567,7 @@ func test_t31_alert_once_per_tribute() -> String:
 	errors.append(_expect("T31 Play does not bring the alert", _message(screen), NO_MESSAGE))
 	var rows := [
 		["Day 6", "[!] Imperial Tribute Due: 2 days (30 Materials)", "Materials: 31", NO_MESSAGE],
-		["Day 7", "[!] Imperial Tribute Due: 1 day (30 Materials)", "Materials: 34", NO_MESSAGE],
+		["Day 7", "[!] Imperial Tribute Due: 1 day (30 Materials)", "Materials: 32", NO_MESSAGE],
 		["Day 8", "Imperial Tribute Due: 10 days (40 Materials)", "Materials: 5", NO_MESSAGE],
 	]
 	for row in rows:
@@ -575,12 +579,12 @@ func test_t31_alert_once_per_tribute() -> String:
 		screen._process(0.5)
 		errors.append(_expect("T31 no alert on day %d" % (i + 9), _message(screen), NO_MESSAGE))
 	errors.append(_expect("T31 Day 14", [state.call(), _clock_controls(screen)],
-		[["Day 14", "Imperial Tribute Due: 4 days (40 Materials)", "Materials: 15", NO_MESSAGE],
+		[["Day 14", "Imperial Tribute Due: 4 days (40 Materials)", "Materials: 18", NO_MESSAGE],
 		FAST_RUNNING]))
 	screen._process(0.5)
 	errors.append(_expect("T31 the next tribute", [state.call(), _clock_controls(screen)],
-		[["Day 15", "[!] Imperial Tribute Due: 3 days (40 Materials)", "Materials: 18",
-		ALERT_18_OF_40], FAST_PAUSED]))
+		[["Day 15", "[!] Imperial Tribute Due: 3 days (40 Materials)", "Materials: 19",
+		ALERT_19_OF_40], FAST_PAUSED]))
 	screen.free()
 	return _first_error(errors)
 
@@ -595,7 +599,7 @@ func _play_to_game_over(errors: Array) -> Control:
 	errors.append(_expect("T32 assign", _assign(screen), ASSIGNED))
 	_press(screen, "%PlayPauseButton")
 	screen._process(2.0)
-	errors.append(_expect("T32 the alert", [_day(screen), _message(screen)], ["Day 5", ALERT_6]))
+	errors.append(_expect("T32 the alert", [_day(screen), _message(screen)], ["Day 5", ALERT_9]))
 	_clear_message(screen)
 	_press(screen, "%PlayPauseButton")
 	screen._process(2.0)
@@ -613,7 +617,7 @@ func test_t32_game_over() -> String:
 		_expect("T32 day", _day(screen), "Day 8"),
 		_expect("T32 tribute", _tribute(screen), "[!] Imperial Tribute Due: 0 days (30 Materials)"),
 		_expect("T32 resources", _resources(screen),
-			["Materials: 12", "Biologics: 12", "Minerals: 27"]),
+			["Materials: 15", "Biologics: 12", "Minerals: 24"]),
 		_expect("T32 hunger", _hunger(screen), ""),
 		_expect("T32 message", _message(screen), GAME_OVER),
 		_expect("T32 clock controls", _clock_controls(screen), ALL_BLOCKED),
@@ -635,6 +639,13 @@ func test_t32_game_over() -> String:
 	return _first_error(errors)
 
 
+## The fields of the threat, or an empty list for none.
+func _threat(game: GameState) -> Array:
+	if game.threat == null:
+		return []
+	return [game.threat.kind, game.threat.is_large, game.threat.days_left, game.threat.riot_days]
+
+
 ## Everything a blocked press could wrongly change, as one value.
 func _blocked_state(screen: Control) -> Array:
 	var game: GameState = screen.game
@@ -643,6 +654,8 @@ func _blocked_state(screen: Control) -> Array:
 		_clock_controls(screen), _other_buttons(screen),
 		game.day, game.resources.materials, game.resources.biologics, game.resources.minerals,
 		game.population.size, game.population.hungry_days, game.population.starved,
+		_threat(game), game.frozen_days,
+		game.subordinates.map(func(each: Subordinate) -> int: return each.injured_days),
 		game.events_log.duplicate(), game.rng.state, screen.clock.speed, screen.clock.running,
 		_message(screen)]
 
@@ -651,6 +664,11 @@ func _blocked_state(screen: Control) -> Array:
 func _press_blocked_controls(screen: Control, errors: Array) -> void:
 	_choose(screen, "%SubordinateBox", VEX_INDEX)
 	_choose(screen, "%TaskBox", QUOTA_INDEX)
+	_press_blocked_buttons(screen, errors)
+
+
+## The presses of T33, with the boxes left as they are.
+func _press_blocked_buttons(screen: Control, errors: Array) -> void:
 	_clear_message(screen)
 	var before := _blocked_state(screen)
 	for button in ["%PlayPauseButton", "%SlowButton", "%NormalButton", "%FastButton",
@@ -724,7 +742,7 @@ func test_t34_new_game_after_game_over() -> String:
 
 ## The start of each row of T35: the next tick brings the alert.
 func _screen_before_the_alert() -> Control:
-	var screen := _screen_with_materials(23)
+	var screen := _screen_with_materials(20)
 	for i in 3:
 		_press(screen, "%TickButton")
 	return screen
@@ -856,14 +874,14 @@ func test_t38_payout_and_the_same_pair_again() -> String:
 		_tasks_with(screen, QUOTA_INDEX, "7/15 (46.7%)", vex), _resource_texts(51, 28, 20), NO_MESSAGE]))
 	_press(screen, "%TickButton")
 	errors.append(_expect("T38 Day 3", state.call(), ["Day 3",
-		_tasks_with(screen, QUOTA_INDEX, "12/15 (80.0%)", vex), _resource_texts(52, 25, 21), NO_MESSAGE]))
+		_tasks_with(screen, QUOTA_INDEX, "12/15 (80.0%)", vex), _resource_texts(53, 26, 22), NO_MESSAGE]))
 	_press(screen, "%TickButton")
 	errors.append(_expect("T38 Day 4", state.call(),
-		["Day 4", _new_tasks(screen), _resource_texts(67, 22, 21), NO_MESSAGE]))
+		["Day 4", _new_tasks(screen), _resource_texts(67, 24, 24), NO_MESSAGE]))
 	var log_lines := [
 		"Day 2: Administrator Vex made 7 progress on Foundry Quota",
 		"Day 3: Administrator Vex made 5 progress on Foundry Quota",
-		"Day 4: Administrator Vex made 6 progress on Foundry Quota",
+		"Day 4: Administrator Vex made 5 progress on Foundry Quota",
 		"Day 4: Task 'Foundry Quota' completed! +12 Materials.",
 	]
 	errors.append_array([
@@ -878,13 +896,13 @@ func test_t38_payout_and_the_same_pair_again() -> String:
 
 	_press(screen, "%TickButton")
 	errors.append(_expect("T38 Day 5", [_day(screen), _entries(screen, "%TasksTab"), _message(screen)],
-		["Day 5", _tasks_with(screen, QUOTA_INDEX, "12/15 (80.0%)", vex), NO_MESSAGE]))
+		["Day 5", _tasks_with(screen, QUOTA_INDEX, "7/15 (46.7%)", vex), NO_MESSAGE]))
 	_press(screen, "%TickButton")
 	errors.append(_expect("T38 Day 6", state.call(),
-		["Day 6", _new_tasks(screen), _resource_texts(81, 17, 23), NO_MESSAGE]))
+		["Day 6", _new_tasks(screen), _resource_texts(83, 20, 26), NO_MESSAGE]))
 	log_lines.append_array([
-		"Day 5: Administrator Vex made 12 progress on Foundry Quota",
-		"Day 6: Administrator Vex made 10 progress on Foundry Quota",
+		"Day 5: Administrator Vex made 7 progress on Foundry Quota",
+		"Day 6: Administrator Vex made 11 progress on Foundry Quota",
 		"Day 6: Task 'Foundry Quota' completed! +12 Materials.",
 	])
 	errors.append(_expect("T38 log at the end", _log_text(screen), "\n".join(log_lines)))
@@ -936,15 +954,15 @@ func _play_to_famine(errors: Array) -> Control:
 	var screen := _new_screen()
 	_clear_message(screen)
 	_press(screen, "%PlayPauseButton")
-	for i in 9:
+	for i in 11:
 		screen._process(2.0)
 		errors.append(_expect("T40 call %d" % (i + 1), [_day(screen), _hunger(screen), _message(screen)],
 			["Day %d" % (i + 2), "", NO_MESSAGE]))
 	var rows := [
-		["Day 11", "", _resource_texts(37, 0, 32), NO_MESSAGE, SLOW_RUNNING],
-		["Day 12", HUNGER_1, _resource_texts(38, 0, 34), NO_MESSAGE, SLOW_RUNNING],
-		["Day 13", HUNGER_2, _resource_texts(40, 0, 36), NO_MESSAGE, SLOW_RUNNING],
-		["Day 14", HUNGER_3, _resource_texts(42, 0, 37), FAMINE, ALL_BLOCKED],
+		["Day 13", "", _resource_texts(47, 1, 29), NO_MESSAGE, SLOW_RUNNING],
+		["Day 14", HUNGER_1, _resource_texts(48, 0, 29), NO_MESSAGE, SLOW_RUNNING],
+		["Day 15", HUNGER_2, _resource_texts(49, 0, 30), NO_MESSAGE, SLOW_RUNNING],
+		["Day 16", HUNGER_3, _resource_texts(52, 0, 31), FAMINE, ALL_BLOCKED],
 	]
 	for row in rows:
 		screen._process(2.0)
@@ -958,15 +976,16 @@ func test_t40_game_over_by_famine() -> String:
 	var screen := _play_to_famine(errors)
 	errors.append_array([
 		_expect("T40 status", _status(screen),
-			["Day 14", "Imperial Tribute Due: 4 days (40 Materials)"] + POPULATION_LINES + [HUNGER_3]),
+			["Day 16", "[!] Imperial Tribute Due: 2 days (40 Materials)"] + POPULATION_LINES
+				+ [HUNGER_3, "", ""]),
 		_expect("T40 other buttons", _other_buttons(screen), [true, true, true, false]),
 		_expect("T40 log", _log_text(screen), "\n".join([
 			"Day 8: Imperial tribute of 30 Materials paid.",
-			"Day 11: Food riots in the lower sectors - biologics consumed.",
-			"Day 12: The city went hungry. It needed 4 Biologics and had 1.",
-			"Day 13: The city went hungry. It needed 4 Biologics and had 2.",
 			"Day 14: The city went hungry. It needed 4 Biologics and had 2.",
-			"Day 14: FAMINE: The city has starved.",
+			"Day 14: Heretic cell discovered in the manufacturing district.",
+			"Day 15: The city went hungry. It needed 4 Biologics and had 2.",
+			"Day 16: The city went hungry. It needed 4 Biologics and had 1.",
+			"Day 16: FAMINE: The city has starved.",
 		])),
 	])
 	_clear_message(screen)
@@ -985,14 +1004,14 @@ func test_t41_blocked_controls_and_new_game_after_famine() -> String:
 	_press(screen, "%NewGameButton")
 	dialog.canceled.emit()
 	errors.append(_expect("T41 No", [_day(screen), _clock_controls(screen), _other_buttons(screen)],
-		["Day 14", ALL_BLOCKED, [true, true, true, false]]))
+		["Day 16", ALL_BLOCKED, [true, true, true, false]]))
 
 	_press(screen, "%NewGameButton")
 	dialog.confirmed.emit()
 	screen.show_waiting_message()
 	errors.append_array([
 		_expect("T41 Yes, status", _status(screen),
-			["Day 1", "Imperial Tribute Due: 7 days (30 Materials)"] + POPULATION_LINES + [""]),
+			["Day 1", "Imperial Tribute Due: 7 days (30 Materials)"] + POPULATION_LINES + ["", "", ""]),
 		_expect("T41 Yes, resources", _resources(screen), _resource_texts(50, 30, 20)),
 		_expect("T41 Yes, log", _log_text(screen), ""),
 		_expect("T41 Yes, tasks", _entries(screen, "%TasksTab"), _new_tasks(screen)),
@@ -1011,27 +1030,27 @@ func test_t41_blocked_controls_and_new_game_after_famine() -> String:
 func test_t42_a_full_meal_clears_the_hunger_line() -> String:
 	var screen := _new_screen()
 	var errors := []
-	for i in 10:
+	for i in 13:
 		_press(screen, "%TickButton")
-	errors.append(_expect("T42 before", _day(screen), "Day 11"))
+	errors.append(_expect("T42 before", [_day(screen), _hunger(screen)], ["Day 14", HUNGER_1]))
 	_choose(screen, "%SubordinateBox", VEX_INDEX)
 	_choose(screen, "%TaskBox", HARVEST_INDEX)
 	errors.append(_expect("T42 assign", _assign(screen),
 		["Assignment", "Administrator Vex assigned to Hydroponics Harvest"]))
 	_clear_message(screen)
 	var rows := [
-		["Day 12", HUNGER_1, "6/15 (40.0%)", _resource_texts(40, 0, 34), NO_MESSAGE],
-		["Day 13", "", "0/15 (0.0%)", _resource_texts(41, 9, 35), NO_MESSAGE],
+		["Day 15", HUNGER_2, "10/15 (66.7%)", _resource_texts(50, 0, 29), NO_MESSAGE],
+		["Day 16", "", "0/15 (0.0%)", _resource_texts(53, 10, 30), NO_MESSAGE],
 	]
 	for row in rows:
 		_press(screen, "%TickButton")
 		errors.append(_expect("T42 " + row[0], [_day(screen), _hunger(screen),
 			_entries(screen, "%TasksTab")[HARVEST_INDEX][1], _resources(screen), _message(screen)], row))
 	errors.append(_expect("T42 end of the log", Array(_log_text(screen).split("\n")).slice(-4), [
-		"Day 12: Administrator Vex made 6 progress on Hydroponics Harvest",
-		"Day 12: The city went hungry. It needed 4 Biologics and had 1.",
-		"Day 13: Administrator Vex made 9 progress on Hydroponics Harvest",
-		"Day 13: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+		"Day 15: Administrator Vex made 10 progress on Hydroponics Harvest",
+		"Day 15: The city went hungry. It needed 4 Biologics and had 1.",
+		"Day 16: Administrator Vex made 10 progress on Hydroponics Harvest",
+		"Day 16: Task 'Hydroponics Harvest' completed! +12 Biologics.",
 	]))
 	screen.free()
 	return _first_error(errors)
@@ -1042,10 +1061,10 @@ func test_t43_alert_for_the_second_tribute() -> String:
 	# Each row: Materials at the start, whether Play is used, Materials after the
 	# last tick, the message, and the clock controls.
 	var rows := [
-		[44, true, 39, ALERT_39_OF_40, SLOW_PAUSED],
-		[44, false, 39, ALERT_39_OF_40, SLOW_PAUSED],
-		[45, true, 40, NO_MESSAGE, SLOW_RUNNING],
-		[45, false, 40, NO_MESSAGE, SLOW_PAUSED],
+		[40, true, 39, ALERT_39_OF_40, SLOW_PAUSED],
+		[40, false, 39, ALERT_39_OF_40, SLOW_PAUSED],
+		[41, true, 40, NO_MESSAGE, SLOW_RUNNING],
+		[41, false, 40, NO_MESSAGE, SLOW_PAUSED],
 	]
 	for row in rows:
 		var label := "T43 %d Materials, %s" % [row[0], "Play" if row[1] else "Single Tick"]
@@ -1096,3 +1115,448 @@ func test_t44_famine_on_a_day_with_something_else() -> String:
 		errors.append(_expect(label + ", no second message", _message(screen), NO_MESSAGE))
 		screen.free()
 	return _first_error(errors)
+
+
+## A new screen whose days depend on this seed ("day seed" in the spec).
+func _screen_with_day_seed(day_seed: int) -> Control:
+	var screen := _new_screen()
+	screen.game.rng.seed = day_seed
+	_clear_message(screen)
+	return screen
+
+
+## One tick, by the clock if it runs and by hand if not. The tick must set no
+## message and leave the clock controls alone (M16).
+func _quiet_tick(screen: Control, label: String) -> String:
+	_clear_message(screen)
+	var before := _clock_controls(screen)
+	if screen.clock.running:
+		screen._process(2.0)
+	else:
+		_press(screen, "%TickButton")
+	return _expect(label + ", message and clock controls after the tick",
+		[_message(screen), _clock_controls(screen)], [NO_MESSAGE, before])
+
+
+## The names in one of the two assignment boxes.
+func _names_in(screen: Control, box_path: String) -> Array:
+	var box: OptionButton = _panel_node(screen, "%TasksTab", box_path)
+	return range(box.item_count).map(func(i: int) -> String: return box.get_item_text(i))
+
+
+func _choose_names(screen: Control, subordinate: String, task: String) -> void:
+	_choose(screen, "%SubordinateBox", _names_in(screen, "%SubordinateBox").find(subordinate))
+	_choose(screen, "%TaskBox", _names_in(screen, "%TaskBox").find(task))
+
+
+## Chooses both by name and presses Assign. Returns the message.
+func _assign_names(screen: Control, subordinate: String, task: String) -> Array:
+	_choose_names(screen, subordinate, task)
+	return _assign(screen)
+
+
+func _assigned(subordinate: String, task: String) -> Array:
+	return ["Assignment", "%s assigned to %s" % [subordinate, task]]
+
+
+## [threat line, freeze line].
+func _threat_and_freeze(screen: Control) -> Array:
+	return _status(screen).slice(5)
+
+
+## [progress, "Assigned to" line or ""] of this task in the list, or an empty list
+## if it is not there.
+func _work_on(screen: Control, task: String) -> Array:
+	for entry in _entries(screen, "%TasksTab"):
+		if entry[0].begins_with(task + " ("):
+			var workers: Array = entry.filter(
+				func(line: String) -> bool: return line.begins_with("Assigned to:"))
+			return [entry[1], "\n".join(workers)]
+	return []
+
+
+## The first line of each entry in the Subordinates tab.
+func _first_lines(screen: Control) -> Array:
+	return _entries(screen, "%SubordinatesTab").map(func(entry: Array) -> String: return entry[0])
+
+
+## [number of choices, selected, text] of the task box.
+func _task_box(screen: Control) -> Array:
+	var box: OptionButton = _panel_node(screen, "%TasksTab", "%TaskBox")
+	return [box.item_count, box.selected, box.text]
+
+
+func test_t49_a_threat_forms() -> String:
+	var errors := []
+	# Each row: day seed, the threat as the log writes it, days until it strikes, name
+	# and progress of the response task, and the resources.
+	var rows := [
+		[63, "small underhive gang raid", 3, "Stop the Gang Raid (Security)", "0/12 (0.0%)", [52, 27, 20]],
+		[24, "large underhive gang raid", 4, "Stop the Gang Raid (Security)", "0/24 (0.0%)", [51, 28, 21]],
+		[85, "small outland bandit raid", 3, "Stop the Bandit Raid (Security)", "0/12 (0.0%)", [51, 27, 21]],
+		[2, "large outland bandit raid", 4, "Stop the Bandit Raid (Security)", "0/24 (0.0%)", [52, 28, 20]],
+		[18, "small riot", 3, "Put Down the Riot (Security)", "0/12 (0.0%)", [51, 27, 21]],
+		[480, "large riot", 4, "Put Down the Riot (Security)", "0/24 (0.0%)", [51, 27, 20]],
+	]
+	for row in rows:
+		var label := "T49 day seed %d" % row[0]
+		var screen := _screen_with_day_seed(row[0])
+		_press(screen, "%PlayPauseButton")
+		errors.append(_quiet_tick(screen, label))
+		var tasks := _new_tasks(screen)
+		tasks.append([row[3], row[4], "Description: " + screen.game.tasks[-1].description])
+		errors.append_array([
+			_expect(label + ", day", _day(screen), "Day 2"),
+			_expect(label + ", threat and freeze lines", _threat_and_freeze(screen),
+				["[!] Threat: %s, strikes in %d days" % [row[1], row[2]], ""]),
+			_expect(label + ", tasks", _entries(screen, "%TasksTab"), tasks),
+			_expect(label + ", task box", _task_box(screen), [4, -1, ""]),
+			_expect(label + ", resources", _resources(screen), _resource_texts.callv(row[5])),
+			_expect(label + ", log", _log_text(screen),
+				"Day 2: THREAT: A %s is forming. It strikes in %d days." % [row[1], row[2]]),
+			_expect(label + ", clock controls", _clock_controls(screen), SLOW_RUNNING),
+		])
+		screen.free()
+	return _first_error(errors)
+
+
+func test_t50_moving_busy_subordinates_and_a_threat_averted() -> String:
+	var errors := []
+	var screen := _screen_with_day_seed(118)
+	var raid := "[!] Threat: small outland bandit raid, strikes in "
+	var response := "Stop the Bandit Raid"
+	var vex := "Administrator Vex"
+	var korrath := "Strategos Korrath"
+	var state := func() -> Array:
+		return [_day(screen), _threat_and_freeze(screen), _work_on(screen, "Foundry Quota"),
+			_work_on(screen, response)]
+
+	errors.append(_quiet_tick(screen, "T50 Day 2"))
+	errors.append(_expect("T50 Day 2", [_day(screen), _threat_and_freeze(screen)],
+		["Day 2", [raid + "3 days", ""]]))
+	for subordinate in [korrath, vex]:
+		errors.append(_expect("T50 %s to the quota" % subordinate,
+			_assign_names(screen, subordinate, "Foundry Quota"), _assigned(subordinate, "Foundry Quota")))
+
+	errors.append(_quiet_tick(screen, "T50 Day 3"))
+	errors.append(_expect("T50 Day 3", state.call(), ["Day 3", [raid + "2 days", ""],
+		["7/15 (46.7%)", "Assigned to: Strategos Korrath, Administrator Vex"], ["0/12 (0.0%)", ""]]))
+
+	errors.append_array([
+		_expect("T50 move Korrath", _assign_names(screen, korrath, response), _assigned(korrath, response)),
+		_expect("T50 after moving Korrath", state.call(), ["Day 3", [raid + "2 days", ""],
+			["7/15 (46.7%)", "Assigned to: Administrator Vex"],
+			["0/12 (0.0%)", "Assigned to: Strategos Korrath"]]),
+		_expect("T50 subordinates after moving Korrath", _first_lines(screen),
+			["Administrator Vex (Working on: Foundry Quota)",
+			"Strategos Korrath (Working on: Stop the Bandit Raid)", "Courtier Illyana"]),
+	])
+
+	errors.append(_quiet_tick(screen, "T50 Day 4"))
+	errors.append(_expect("T50 Day 4", state.call(), ["Day 4", [raid + "1 day", ""],
+		["12/15 (80.0%)", "Assigned to: Administrator Vex"],
+		["4/12 (33.3%)", "Assigned to: Strategos Korrath"]]))
+
+	errors.append_array([
+		_expect("T50 move Vex", _assign_names(screen, vex, response), _assigned(vex, response)),
+		_expect("T50 after moving Vex", state.call(), ["Day 4", [raid + "1 day", ""],
+			["12/15 (80.0%)", ""],
+			["4/12 (33.3%)", "Assigned to: Strategos Korrath, Administrator Vex"]]),
+		_expect("T50 subordinates after moving Vex", _first_lines(screen),
+			["Administrator Vex (Working on: Stop the Bandit Raid)",
+			"Strategos Korrath (Working on: Stop the Bandit Raid)", "Courtier Illyana"]),
+	])
+
+	errors.append(_quiet_tick(screen, "T50 Day 5"))
+	errors.append_array([
+		_expect("T50 Day 5", state.call(), ["Day 5", ["", ""], ["12/15 (80.0%)", ""], []]),
+		_expect("T50 resources", _resources(screen), _resource_texts(59, 20, 22)),
+		_expect("T50 subordinates at the end", _entries(screen, "%SubordinatesTab"), NEW_SUBORDINATES),
+		_expect("T50 number of tasks", _entries(screen, "%TasksTab").size(), 3),
+		_expect("T50 task box", _task_box(screen), [3, -1, response]),
+		_expect("T50 choices", _choices(screen), [vex, response]),
+		_expect("T50 log", _log_text(screen), "\n".join([
+			"Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.",
+			"Day 3: Strategos Korrath made 2 progress on Foundry Quota",
+			"Day 3: Administrator Vex made 5 progress on Foundry Quota",
+			"Day 4: Administrator Vex made 5 progress on Foundry Quota",
+			"Day 4: Strategos Korrath made 4 progress on Stop the Bandit Raid",
+			"Day 5: Strategos Korrath made 6 progress on Stop the Bandit Raid",
+			"Day 5: Administrator Vex made 3 progress on Stop the Bandit Raid",
+			"Day 5: Task 'Stop the Bandit Raid' completed!",
+			"Day 5: The small outland bandit raid was averted.",
+		])),
+		_expect("T50 assign the finished task", _assign(screen), REFUSED),
+	])
+	_choose(screen, "%TaskBox", QUOTA_INDEX)
+	errors.append(_expect("T50 assign the quota", _assign(screen), VEX_ASSIGNED))
+	screen.free()
+	return _first_error(errors)
+
+
+## One table of T51. Each row: threat line, response progress ("" once it is gone),
+## and the resources. The first row is Day 3, and the raid strikes in the last.
+func _check_raid(day_seed: int, response: String, rows: Array, log_lines: Array) -> String:
+	var errors := []
+	var label := "T51 day seed %d" % day_seed
+	var screen := _screen_with_day_seed(day_seed)
+	_press(screen, "%PlayPauseButton")
+	errors.append(_quiet_tick(screen, label + ", Day 2"))
+	errors.append(_expect(label + ", assign", _assign_names(screen, "Administrator Vex", response),
+		_assigned("Administrator Vex", response)))
+	for i in rows.size():
+		var row: Array = rows[i]
+		var day := "Day %d" % (i + 3)
+		var work := [] if row[1] == "" else [row[1], "Assigned to: Administrator Vex"]
+		errors.append(_quiet_tick(screen, "%s, %s" % [label, day]))
+		errors.append(_expect("%s, %s" % [label, day],
+			[_day(screen), _threat_and_freeze(screen), _work_on(screen, response), _resources(screen)],
+			[day, [row[0], ""], work, _resource_texts.callv(row[2])]))
+	errors.append_array([
+		_expect(label + ", clock controls", _clock_controls(screen), SLOW_RUNNING),
+		_expect(label + ", tasks", _entries(screen, "%TasksTab"), _new_tasks(screen)),
+		_expect(label + ", subordinates", _entries(screen, "%SubordinatesTab"), NEW_SUBORDINATES),
+		_expect(label + ", task box", _task_box(screen), [3, -1, response]),
+		_expect(label + ", log", _log_text(screen), "\n".join(log_lines)),
+		_expect(label + ", assign the task that is gone", _assign(screen), REFUSED),
+	])
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t51_a_small_gang_raid_strikes() -> String:
+	return _check_raid(63, "Stop the Gang Raid", [
+		["[!] Threat: small underhive gang raid, strikes in 2 days", "2/12 (16.7%)", [55, 24, 25]],
+		["[!] Threat: small underhive gang raid, strikes in 1 day", "5/12 (41.7%)", [57, 21, 26]],
+		["", "", [58, 3, 28]],
+	], [
+		"Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.",
+		"Day 3: Administrator Vex made 2 progress on Stop the Gang Raid",
+		"Day 3: Asteroid mining yields extra minerals!",
+		"Day 4: Administrator Vex made 3 progress on Stop the Gang Raid",
+		"Day 5: Administrator Vex made 2 progress on Stop the Gang Raid",
+		"Day 5: The small underhive gang raid struck and took 15 Biologics.",
+	])
+
+
+func test_t51_a_large_bandit_raid_strikes() -> String:
+	return _check_raid(2, "Stop the Bandit Raid", [
+		["[!] Threat: large outland bandit raid, strikes in 3 days", "2/24 (8.3%)", [54, 26, 22]],
+		["[!] Threat: large outland bandit raid, strikes in 2 days", "3/24 (12.5%)", [57, 23, 22]],
+		["[!] Threat: large outland bandit raid, strikes in 1 day", "6/24 (25.0%)", [58, 21, 24]],
+		["", "", [30, 18, 24]],
+	], [
+		"Day 2: THREAT: A large outland bandit raid is forming. It strikes in 4 days.",
+		"Day 3: Administrator Vex made 2 progress on Stop the Bandit Raid",
+		"Day 4: Administrator Vex made 1 progress on Stop the Bandit Raid",
+		"Day 5: Administrator Vex made 3 progress on Stop the Bandit Raid",
+		"Day 6: Administrator Vex made 3 progress on Stop the Bandit Raid",
+		"Day 6: The large outland bandit raid struck and took 30 Materials.",
+	])
+
+
+## One tick of T52. The row: threat line, freeze line, quota progress, its
+## "Assigned to" line, first line of Illyana, and the resources. The response task is
+## at 0, and the subordinate box has all three choices.
+func _riot_day(screen: Control, day: int, row: Array, errors: Array) -> void:
+	var label := "T52 Day %d" % day
+	errors.append(_quiet_tick(screen, label))
+	errors.append(_expect(label,
+		[_day(screen)] + _threat_and_freeze(screen) + _work_on(screen, "Foundry Quota")
+			+ [_first_lines(screen)[ILLYANA_INDEX], _resources(screen)],
+		["Day %d" % day] + row.slice(0, 5) + [_resource_texts.callv(row[5])]))
+	errors.append(_expect(label + ", response task", _work_on(screen, "Put Down the Riot"),
+		["0/12 (0.0%)", ""]))
+	errors.append(_expect(label + ", subordinate box", _names_in(screen, "%SubordinateBox"),
+		["Administrator Vex", "Strategos Korrath", "Courtier Illyana"]))
+
+
+## The steps of T52 up to Day 5, when the riot breaks out. Adds what went wrong to
+## errors.
+func _play_to_riot(errors: Array) -> Control:
+	var screen := _screen_with_day_seed(1816443)
+	screen.game.resources.biologics = 1000
+	var days := ["3 days", "2 days", "1 day"]
+	for i in days.size():
+		var label := "T52 Day %d" % (i + 2)
+		errors.append(_quiet_tick(screen, label))
+		errors.append(_expect(label, [_day(screen), _threat_and_freeze(screen),
+			_work_on(screen, "Put Down the Riot")], ["Day %d" % (i + 2),
+			["[!] Threat: small riot, strikes in " + days[i], ""], ["0/12 (0.0%)", ""]]))
+	for subordinate in ["Courtier Illyana", "Administrator Vex"]:
+		errors.append(_expect("T52 %s to the quota" % subordinate,
+			_assign_names(screen, subordinate, "Foundry Quota"), _assigned(subordinate, "Foundry Quota")))
+	_riot_day(screen, 5, ["[!] Threat: small riot, has lasted 1 day", "", "5/15 (33.3%)",
+		"Assigned to: Administrator Vex", "Courtier Illyana (Injured: 3 days)", [60, 989, 24]], errors)
+	return screen
+
+
+## Presses Assign for this pair, which must be refused with this text and change
+## nothing but the message. Returns "" or a message.
+func _check_refusal(screen: Control, subordinate: String, task: String, text: String) -> String:
+	var label := "%s, %s to %s" % [_day(screen), subordinate, task]
+	_choose_names(screen, subordinate, task)
+	_clear_message(screen)
+	var before := _blocked_state(screen)
+	before[-1] = ["Assignment Failed", text]
+	_panel_node(screen, "%TasksTab", "%AssignButton").pressed.emit()
+	return _expect("T52 " + label, _blocked_state(screen), before)
+
+
+func test_t52_a_riot() -> String:
+	var errors := []
+	var screen := _play_to_riot(errors)
+	var illyana := "Courtier Illyana"
+	var riot := "[!] Threat: small riot, has lasted "
+	var injured := "Courtier Illyana is injured and cannot be assigned for "
+	for task in ["Foundry Quota", AUDIT, "Put Down the Riot"]:
+		errors.append(_check_refusal(screen, illyana, task, injured + "3 days"))
+	errors.append(_check_refusal(screen, "Administrator Vex", AUDIT, REFUSED[1]))
+
+	var vex_works := "Assigned to: Administrator Vex"
+	_riot_day(screen, 6, [riot + "2 days", FROZEN, "13/15 (86.7%)", vex_works,
+		"Courtier Illyana (Injured: 2 days)", [61, 986, 26]], errors)
+	errors.append(_check_refusal(screen, illyana, "Foundry Quota", injured + "2 days"))
+	_riot_day(screen, 7, [riot + "3 days", "", "13/15 (86.7%)", vex_works,
+		"Courtier Illyana (Injured: 1 day)", [63, 973, 28]], errors)
+	errors.append(_check_refusal(screen, illyana, "Foundry Quota", injured + "1 day"))
+	_riot_day(screen, 8, [riot + "4 days", "", "0/15 (0.0%)", "", illyana, [46, 958, 28]], errors)
+	for pair in [[illyana, "Foundry Quota"], ["Strategos Korrath", "Put Down the Riot"],
+			["Administrator Vex", "Put Down the Riot"]]:
+		errors.append(_expect("T52 Day 8, %s to %s" % pair, _assign_names(screen, pair[0], pair[1]),
+			_assigned(pair[0], pair[1])))
+
+	var quota := ["9/15 (60.0%)", "Assigned to: Courtier Illyana"]
+	var rows := [
+		["Day 9", [riot + "5 days", FROZEN], quota,
+			["9/12 (75.0%)", "Assigned to: Strategos Korrath, Administrator Vex"],
+			_resource_texts(48, 956, 29)],
+		["Day 10", ["", ""], quota, [], _resource_texts(50, 954, 31)],
+	]
+	for row in rows:
+		errors.append(_quiet_tick(screen, "T52 " + row[0]))
+		errors.append(_expect("T52 " + row[0], [_day(screen), _threat_and_freeze(screen),
+			_work_on(screen, "Foundry Quota"), _work_on(screen, "Put Down the Riot"),
+			_resources(screen)], row))
+	errors.append(_expect("T52 log", _log_text(screen), "\n".join([
+		"Day 2: THREAT: A small riot is forming. It strikes in 3 days.",
+		"Day 5: Courtier Illyana made 3 progress on Foundry Quota",
+		"Day 5: Administrator Vex made 2 progress on Foundry Quota",
+		"Day 5: The small riot has broken out.",
+		"Day 5: The riot injured Courtier Illyana, who cannot be assigned for 3 days.",
+		"Day 6: Administrator Vex made 8 progress on Foundry Quota",
+		"Day 6: The riot froze work. Paying tasks will not advance tomorrow.",
+		"Day 7: The riot destroyed 10 Biologics.",
+		"Day 8: Administrator Vex made 6 progress on Foundry Quota",
+		"Day 8: Task 'Foundry Quota' completed! +12 Materials.",
+		"Day 8: The riot destroyed 12 Biologics.",
+		"Day 8: Imperial tribute of 30 Materials paid.",
+		"Day 9: Courtier Illyana made 9 progress on Foundry Quota",
+		"Day 9: Strategos Korrath made 8 progress on Put Down the Riot",
+		"Day 9: Administrator Vex made 1 progress on Put Down the Riot",
+		"Day 9: The riot froze work. Paying tasks will not advance tomorrow.",
+		"Day 10: Strategos Korrath made 7 progress on Put Down the Riot",
+		"Day 10: Task 'Put Down the Riot' completed!",
+		"Day 10: The small riot was put down after 5 days.",
+	])))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t53_game_over_with_a_riot_then_new_game() -> String:
+	var errors := []
+	var screen := _play_to_riot(errors)
+	var korrath := "Strategos Korrath"
+	var response := "Put Down the Riot"
+	screen.game.resources.materials = 0
+	screen.game.tribute.days_until_due = 1
+	errors.append(_expect("T53 assign", _assign_names(screen, korrath, response),
+		_assigned(korrath, response)))
+	_clear_message(screen)
+	_press(screen, "%TickButton")
+	errors.append_array([
+		_expect("T53 status", _status(screen),
+			["Day 6", "[!] Imperial Tribute Due: 0 days (30 Materials)"] + POPULATION_LINES
+				+ ["", "[!] Threat: small riot, has lasted 2 days", FROZEN]),
+		_expect("T53 message", _message(screen), GAME_OVER),
+		_expect("T53 response task", _work_on(screen, response),
+			["5/12 (41.7%)", "Assigned to: Strategos Korrath"]),
+		_expect("T53 quota", _work_on(screen, "Foundry Quota"),
+			["13/15 (86.7%)", "Assigned to: Administrator Vex"]),
+		_expect("T53 Illyana", _first_lines(screen)[ILLYANA_INDEX], "Courtier Illyana (Injured: 2 days)"),
+		_expect("T53 resources", _resources(screen), _resource_texts(3, 987, 24)),
+		_expect("T53 clock controls", _clock_controls(screen), ALL_BLOCKED),
+		_expect("T53 other buttons", _other_buttons(screen), [true, true, true, false]),
+		_expect("T53 end of the log", Array(_log_text(screen).split("\n")).slice(-3), [
+			"Day 6: Strategos Korrath made 5 progress on Put Down the Riot",
+			"Day 6: The riot froze work. Paying tasks will not advance tomorrow.",
+			"Day 6: WARNING: Failed to pay Imperial tribute! Consequences incoming...",
+		]),
+	])
+	_clear_message(screen)
+	screen.show_waiting_message()
+	errors.append(_expect("T53 only one message", _message(screen), NO_MESSAGE))
+
+	_press_blocked_buttons(screen, errors)
+	_press(screen, "%NewGameButton")
+	screen.get_node("%NewGameDialog").confirmed.emit()
+	screen.show_waiting_message()
+	errors.append_array([
+		_expect("T53 Yes, status", _status(screen),
+			["Day 1", "Imperial Tribute Due: 7 days (30 Materials)"] + POPULATION_LINES + ["", "", ""]),
+		_expect("T53 Yes, resources", _resources(screen), _resource_texts(50, 30, 20)),
+		_expect("T53 Yes, log", _log_text(screen), ""),
+		_expect("T53 Yes, no message", _message(screen), NO_MESSAGE),
+		_expect("T53 Yes, tasks", _entries(screen, "%TasksTab"), _new_tasks(screen)),
+		_expect("T53 Yes, subordinates", _first_lines(screen),
+			["Administrator Vex", "Strategos Korrath", "Courtier Illyana"]),
+		_expect("T53 Yes, threat", _threat(screen.game), []),
+		_expect("T53 Yes, task box", _task_box(screen), [3, -1, response]),
+		_expect("T53 assign the task that is gone", _assign(screen), REFUSED),
+	])
+	_choose(screen, "%TaskBox", QUOTA_INDEX)
+	errors.append(_expect("T53 assign the quota", _assign(screen), _assigned(korrath, "Foundry Quota")))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t54_famine_with_a_threat_open() -> String:
+	var errors := []
+	var screen := _screen_with_day_seed(63)
+	errors.append(_quiet_tick(screen, "T54 Day 2"))
+	errors.append(_expect("T54 Day 2", _day(screen), "Day 2"))
+	errors.append(_expect("T54 assign", _assign_names(screen, "Strategos Korrath", "Stop the Gang Raid"),
+		_assigned("Strategos Korrath", "Stop the Gang Raid")))
+	_clear_message(screen)
+	screen.game.population.hungry_days = 2
+	screen.game.resources.biologics = 0
+	_press(screen, "%TickButton")
+	errors.append_array([
+		_expect("T54 famine", [_day(screen), _hunger(screen), _message(screen)],
+			["Day 3", HUNGER_3, FAMINE]),
+		_expect("T54 threat and freeze lines", _threat_and_freeze(screen),
+			["[!] Threat: small underhive gang raid, strikes in 3 days", ""]),
+		_expect("T54 response task", _work_on(screen, "Stop the Gang Raid"),
+			["11/12 (91.7%)", "Assigned to: Strategos Korrath"]),
+		_expect("T54 resources", _resources(screen), _resource_texts(53, 0, 22)),
+		_expect("T54 log", _log_text(screen), "\n".join([
+			"Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.",
+			"Day 3: Strategos Korrath made 11 progress on Stop the Gang Raid",
+			"Day 3: The city went hungry. It needed 4 Biologics and had 1.",
+			"Day 3: FAMINE: The city has starved.",
+		])),
+	])
+	screen.free()
+	return _first_error(errors)
+
+
+## M9: the message for an injury is the same for a task that is gone.
+func test_m9_injured_and_the_task_is_gone() -> String:
+	var screen := _new_screen()
+	_choose_names(screen, "Administrator Vex", AUDIT)
+	screen.game.tasks.pop_back()
+	screen.game.subordinates[VEX_INDEX].injured_days = 1
+	var error := _expect("M9 injured, and the task is gone", _assign(screen),
+		["Assignment Failed", "Administrator Vex is injured and cannot be assigned for 1 day"])
+	screen.free()
+	return error

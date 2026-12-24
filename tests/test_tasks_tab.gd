@@ -1,5 +1,5 @@
 extends RefCounted
-## Tests T17 to T22, T29 and T37 from hub/specs/main-screen.md, under "Tasks" and
+## Tests T17 to T22, T29, T37 and T48 from hub/specs/main-screen.md, under "Tasks" and
 ## "Tasks tab after game over" (rules M8, M9 and M13), and the edge cases that touch the Tasks tab.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
@@ -357,6 +357,56 @@ func test_t37_one_two_and_three_workers() -> String:
 			])
 	tab.free()
 	return error
+
+
+## Refreshes the tab and compares the list, both boxes and what Assign sends.
+## task_box is [number of choices, selected, text].
+func _check_t48(step: String, tab: Control, game: GameState, response_entry: Array, task_box: Array,
+		sent: Array) -> String:
+	tab.refresh(game)
+	var entries := _new_entries(game)
+	if not response_entry.is_empty():
+		entries.append(response_entry)
+	var box: OptionButton = tab.get_node("%TaskBox")
+	return _first_error([
+		_expect("T48 (%s): entries" % step, _entries(tab), entries),
+		_expect("T48 (%s): task box" % step, [box.item_count, box.selected, box.text], task_box),
+		_expect("T48 (%s): subordinates" % step, _choices(tab, "%SubordinateBox"), SUBORDINATE_NAMES),
+		_expect("T48 (%s): Assign" % step, _press_assign(tab), [sent]),
+	])
+
+
+## Without the step that injures Korrath, which needs `injured_days`.
+func test_t48_the_response_task_and_what_is_left() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	var raid := "Stop the Gang Raid"
+	var riot := "Put Down the Riot"
+	var raid_entry := [raid + " (Security)", "5/12 (41.7%)",
+		"Assigned to: Strategos Korrath, Administrator Vex", "Description: Test one"]
+	var riot_entry := [riot + " (Security)", "0/24 (0.0%)", "Description: Test two"]
+	var sent := ["korrath", "response"]
+
+	game.add_task("response", raid, Subordinate.GovernanceArea.SECURITY, 12, "Test one", -1, -1, 0, true)
+	game.tasks[3].progress = 5
+	var errors := [
+		_expect("T48: korrath to response", game.assign_subordinate_to_task("korrath", "response"), true),
+		_expect("T48: vex to response", game.assign_subordinate_to_task("vex", "response"), true),
+		_check_t48("raid", tab, game, raid_entry, [4, -1, ""], ["", ""]),
+	]
+	_choose(tab, "%SubordinateBox", 1)
+	_choose(tab, "%TaskBox", 3)
+	errors.append(_check_t48("chosen", tab, game, raid_entry, [4, 3, raid], sent))
+	game.tasks.pop_back()
+	errors.append(_check_t48("raid gone", tab, game, [], [3, -1, raid], sent))
+	game.add_task("response", riot, Subordinate.GovernanceArea.SECURITY, 24, "Test two", -1, -1, 0, true)
+	errors.append(_check_t48("riot", tab, game, riot_entry, [4, 3, riot], sent))
+	game.tasks.pop_back()
+	errors.append(_check_t48("riot gone", tab, game, [], [3, -1, riot], sent))
+	errors.append(_check_t48("new game", tab, _new_game(), [], [3, -1, riot], sent))
+	errors.append(_expect("T48: subordinate box", tab.get_node("%SubordinateBox").selected, 1))
+	tab.free()
+	return _first_error(errors)
 
 
 func test_t37_unknown_id_on_a_paying_task() -> String:

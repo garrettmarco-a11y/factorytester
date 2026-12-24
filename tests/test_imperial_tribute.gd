@@ -6,9 +6,10 @@ extends RefCounted
 ## The day, then the amount just paid.
 const PAID := "Day %d: Imperial tribute of %d Materials paid."
 const MISSED := "Day %d: WARNING: Failed to pay Imperial tribute! Consequences incoming..."
-## For the whole-tick tests. The results hold for any seed. With seed 26 the first day has an equipment
-## malfunction, which takes Materials.
-const SEEDS := [1, 2, 3, 26]
+## For the whole-tick tests. The results hold for any seed. With seed 26 a riot
+## breaks out and never ends. With the others bandit raids take Materials, with
+## seed 176 on two days on which a tribute is due.
+const SEEDS := [1, 2, 3, 26, 176]
 
 
 func _stockpile(materials: int) -> ResourceStockpile:
@@ -286,32 +287,36 @@ func test_t13_once_per_tribute() -> String:
 	return ""
 
 
-func _d6() -> DicePool:
-	var pool := DicePool.new()
-	pool.dice = [6]
-	return pool
-
-
 func test_t14_judged_when_the_tick_is_complete() -> String:
-	# [amount, materials before, materials after, alert]
-	for case in [[30, 30, 29, true], [30, 31, 30, false], [40, 40, 39, true], [40, 41, 40, false]]:
-		var state := GameState.new(RandomNumberGenerator.new())
-		state.subordinates = [Subordinate.new("agent", "Test Administrator", _d6(), _d6(), _d6())]
-		state.tasks = []
-		state.resources.materials = case[1]
-		state.resources.biologics = 1000
-		state.tribute.days_until_due = 4
-		state.tribute.amount = case[0]
-		state.add_task("push", "Last Push", Subordinate.GovernanceArea.LOGISTICS, 1)
-		if not state.assign_subordinate_to_task("agent", "push"):
-			return "T14: assigning agent to push was refused"
-		state.rng.seed = 198
-		state.advance_tick()
+	var raid := [
+		"Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.",
+		"Day 5: The small outland bandit raid struck and took 15 Materials.",
+	]
+	# [seed, amount, Materials before the fourth tick, Materials after it, alert, log]
+	for case: Array in [
+		[85, 30, 41, 29, true, raid],
+		[85, 30, 42, 30, false, raid],
+		[85, 40, 51, 39, true, raid],
+		[85, 40, 52, 40, false, raid],
+		[3, 30, 26, 29, true, []],
+		[3, 30, 27, 30, false, []],
+		[3, 40, 36, 39, true, []],
+		[3, 40, 37, 40, false, []],
+	]:
+		var state := _new_game(case[0])
+		state.tribute.amount = case[1]
+		for tick in range(1, 5):
+			state.resources.materials = case[2] if tick == 4 else 1000
+			state.resources.biologics = 1000
+			state.advance_tick()
 		var rng_state := state.rng.state
 		var alert := state.tribute.is_low_materials_alert(state.resources)
-		var error := _expect("T14 amount %d, Materials %d [after, days_until_due, alert, rng.state is the same]" % [case[0], case[1]],
-				[state.resources.materials, state.tribute.days_until_due, alert, state.rng.state == rng_state],
-				[case[2], 3, case[3], true])
+		var error := _expect(
+				"T14 seed %d, amount %d, Materials %d [day, after, days_until_due, alert, log, rng.state is the same]" % [
+				case[0], case[1], case[2]],
+				[state.day, state.resources.materials, state.tribute.days_until_due, alert,
+				Array(state.events_log), state.rng.state == rng_state],
+				[5, case[3], 3, case[4], case[5], true])
 		if error != "":
 			return error
 	return ""
