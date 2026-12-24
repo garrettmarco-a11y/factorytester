@@ -34,3 +34,13 @@ static func form(rng: RandomNumberGenerator, hungry: bool) -> Threat:
 		Balance.WARNING_DAYS_LARGE if threat.is_large else Balance.WARNING_DAYS_SMALL
 	)
 	return threat
+
+
+## The size and the kind as the log writes them, such as "small riot".
+func full_name() -> String:
+	var kind_name := "riot"
+	if kind == Kind.GANG_RAID:
+		kind_name = "underhive gang raid"
+	elif kind == Kind.BANDIT_RAID:
+		kind_name = "outland bandit raid"
+	return "%s %s" % ["large" if is_large else "small", kind_name]
