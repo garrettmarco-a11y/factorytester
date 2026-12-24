@@ -321,6 +321,10 @@ class Worker:
         if not self.clean_copy(order["branch"]):
             return "fail", "there is no branch %s to merge" % order["branch"], 0.0
         base = self.cfg["base_branch"]
+        already, _ = self.git("merge-base", "--is-ancestor", "HEAD", "origin/" + base, check=False)
+        if already == 0:
+            # Someone merged the pull request by hand. The work is in; there is nothing left to do.
+            return "pass", "already merged into %s outside the factory" % base, 0.0
         _, before = self.git("rev-parse", "HEAD")
         code, out = self.git(*self.author(), "merge", "--no-edit", "origin/" + base, check=False)
         if code != 0:

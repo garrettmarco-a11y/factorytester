@@ -181,6 +181,16 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual((o["failures"], o["crashes"]), (0, 0))
         self.assertEqual(worker.wait_seconds, 600)
 
+    def test_a_pull_request_merged_by_hand_counts_as_done(self):
+        self.c.submit("code", "add feature")
+        self.worker("builder-1", "builder").step()
+        self.worker("verifier-1", "verifier").step()
+        self.gh.merge(self.gh.find_pr("order/1"))  # a person merges it on GitHub
+        self.assertEqual(self.worker("integrator-1", "integrator").step(), "done")
+        o = self.order()
+        self.assertEqual(o["failures"], 0)
+        self.assertIn("already merged", o["note"])
+
     def test_a_missing_program_is_named_in_the_note(self):
         self.cfg["claude"] = ["no-such-program-xyz"]
         self.c.submit("code", "x")
