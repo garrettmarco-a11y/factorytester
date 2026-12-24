@@ -3,7 +3,8 @@ extends VBoxContainer
 ## never changes the game and never judges whether an assignment is allowed.
 ## The signals of the boxes and the button are connected in
 ## scenes/ui/tasks_tab.tscn.
-## Spec: hub/specs/main-screen.md, rules M8 and M9 (except the messages)
+## Spec: hub/specs/main-screen.md, rules M8, M9 (except the messages) and M13
+## (the Assign button)
 
 ## An id is "" if nothing is chosen in its box.
 signal assign_requested(subordinate_id: String, task_id: String)
@@ -17,9 +18,11 @@ var _task_name: String = ""
 
 
 ## Shows the state of this game. The game is only read, and not kept.
+## After game over Assign is disabled, but the boxes can still be used.
 func refresh(game: GameState) -> void:
 	_refill_box(get_node("%SubordinateBox"), game.subordinates, _subordinate_id, _subordinate_name)
 	_refill_box(get_node("%TaskBox"), game.tasks, _task_id, _task_name)
+	get_node("%AssignButton").disabled = game.is_game_over()
 
 	var list: Node = get_node("%List")
 	for entry in list.get_children():

@@ -1,6 +1,6 @@
 extends RefCounted
-## Tests T24 to T28 from hub/specs/main-screen.md, under "Main screen" (rules
-## M1, M3, M5, M9, M11 and M12).
+## Tests T24 to T28 and T30 to T35 from hub/specs/main-screen.md, under "Main
+## screen" (rules M1, M3, M5, M9 and M11 to M15).
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const MAIN := preload("res://scenes/main.tscn")
@@ -10,6 +10,7 @@ const AUDIT := "Test Action: Administrative Audit"
 ## Places in the boxes of a new game.
 const VEX_INDEX := 0
 const ILLYANA_INDEX := 2
+const MINING_INDEX := 0
 const NOBLES_INDEX := 2
 const AUDIT_INDEX := 3
 const TASKS_TAB_INDEX := 2
@@ -18,6 +19,24 @@ const QUESTION := ["New Game", "Are you sure you want to start a new game?", "Ye
 const PLEASE_SELECT := ["Assignment", "Please select both a subordinate and a task"]
 const ASSIGNED := ["Assignment", "Courtier Illyana assigned to Test Action: Administrative Audit"]
 const REFUSED := ["Assignment Failed", "Could not assign subordinate to task"]
+
+const VEX_ASSIGNED := ["Assignment", "Administrator Vex assigned to Improve Mining Operations"]
+const NO_MESSAGE := ["", ""]
+const GAME_OVER := ["Game Over",
+	"The Imperial tribute was not paid. The game is over. Press New Game to play again."]
+const ALERT_29 := ["Low Materials",
+	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 29."]
+const ALERT_6 := ["Low Materials",
+	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 6."]
+const ALERT_1 := ["Low Materials",
+	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 1."]
+
+## What _clock_controls gives in each state.
+const SLOW_PAUSED := ["Play", "Speed: Slow (paused)", true, false, false]
+const SLOW_RUNNING := ["Pause", "Speed: Slow", true, false, false]
+const FAST_PAUSED := ["Play", "Speed: Fast (paused)", false, false, true]
+const FAST_RUNNING := ["Pause", "Speed: Fast", false, false, true]
+const ALL_BLOCKED := ["Play", "Speed: Slow (paused)", true, true, true]
 
 const NEW_SUBORDINATES := [
 	["Administrator Vex", "Logistics: 2D6 | Security: D3 | Intelligence: 2D3"],
@@ -415,3 +434,340 @@ func test_m12_heading_and_theme() -> String:
 	])
 	screen.free()
 	return error
+
+
+func _message(screen: Control) -> Array:
+	var dialog: AcceptDialog = screen.get_node("%MessageDialog")
+	return [dialog.title, dialog.dialog_text]
+
+
+## The dialog keeps its last message, so clear it to see whether a new one is set.
+func _clear_message(screen: Control) -> void:
+	var dialog: AcceptDialog = screen.get_node("%MessageDialog")
+	dialog.title = ""
+	dialog.dialog_text = ""
+
+
+## Whether [Play/Pause, Single Tick, Assign, New Game] are disabled. The speed
+## buttons are in _clock_controls.
+func _other_buttons(screen: Control) -> Array:
+	return [
+		_panel_node(screen, "%ClockPanel", "%PlayPauseButton").disabled,
+		_panel_node(screen, "%ClockPanel", "%TickButton").disabled,
+		_panel_node(screen, "%TasksTab", "%AssignButton").disabled,
+		_panel_node(screen, "%ClockPanel", "%NewGameButton").disabled,
+	]
+
+
+func _screen_with_materials(materials: int) -> Control:
+	var screen := _new_screen()
+	screen.game.resources.materials = materials
+	_clear_message(screen)
+	return screen
+
+
+func test_t30_low_materials_alert() -> String:
+	var errors := []
+	# Each row: Materials at the start, whether Play is used, Materials after the
+	# fourth tick, the message, and the clock controls.
+	var rows := [
+		[23, true, 29, ALERT_29, SLOW_PAUSED],
+		[23, false, 29, ALERT_29, SLOW_PAUSED],
+		[24, true, 30, NO_MESSAGE, SLOW_RUNNING],
+		[24, false, 30, NO_MESSAGE, SLOW_PAUSED],
+	]
+	for row in rows:
+		var label := "T30 %d Materials, %s" % [row[0], "Play" if row[1] else "Single Tick"]
+		var screen := _screen_with_materials(row[0])
+		if row[1]:
+			_press(screen, "%PlayPauseButton")
+		for i in 4:
+			if row[1]:
+				screen._process(2.0)
+			else:
+				_press(screen, "%TickButton")
+			if i < 3:
+				errors.append(_expect("%s, tick %d" % [label, i + 1],
+					[_day(screen), _message(screen)], ["Day %d" % (i + 2), NO_MESSAGE]))
+		errors.append_array([
+			_expect(label + ", day", _day(screen), "Day 5"),
+			_expect(label + ", tribute", _tribute(screen),
+				"[!] Imperial Tribute Due: 3 days (30 Materials)"),
+			_expect(label + ", Materials", _resources(screen)[0], "Materials: %d" % row[2]),
+			_expect(label + ", message", _message(screen), row[3]),
+			_expect(label + ", clock controls", _clock_controls(screen), row[4]),
+			_expect(label + ", other buttons", _other_buttons(screen), [false, false, false, false]),
+		])
+		screen.free()
+	return _first_error(errors)
+
+
+func test_t31_alert_once_per_tribute() -> String:
+	var screen := _screen_with_materials(23)
+	var errors := []
+	var state := func() -> Array:
+		return [_day(screen), _tribute(screen), _resources(screen)[0], _message(screen)]
+	var three_days := "[!] Imperial Tribute Due: 3 days (30 Materials)"
+	_press(screen, "%FastButton")
+	_press(screen, "%PlayPauseButton")
+	for i in 4:
+		screen._process(0.5)
+	errors.append(_expect("T31 the alert", [state.call(), _clock_controls(screen)],
+		[["Day 5", three_days, "Materials: 29", ALERT_29], FAST_PAUSED]))
+	_clear_message(screen)
+
+	screen._process(10.0)
+	errors.append(_expect("T31 the clock is paused", state.call(),
+		["Day 5", three_days, "Materials: 29", NO_MESSAGE]))
+
+	_choose(screen, "%SubordinateBox", ILLYANA_INDEX)
+	_choose(screen, "%TaskBox", AUDIT_INDEX)
+	_assign(screen)
+	errors.append(_expect("T31 assign", state.call(),
+		["Day 5", three_days, "Materials: 29", ASSIGNED]))
+	_clear_message(screen)
+	# An alert behind the assignment message would come now.
+	screen.show_waiting_message()
+	errors.append(_expect("T31 only the assignment message", _message(screen), NO_MESSAGE))
+
+	_press(screen, "%PlayPauseButton")
+	errors.append(_expect("T31 Play does not bring the alert", _message(screen), NO_MESSAGE))
+	var rows := [
+		["Day 6", "[!] Imperial Tribute Due: 2 days (30 Materials)", "Materials: 31", NO_MESSAGE],
+		["Day 7", "[!] Imperial Tribute Due: 1 day (30 Materials)", "Materials: 34", NO_MESSAGE],
+		["Day 8", "Imperial Tribute Due: 30 days (30 Materials)", "Materials: 5", NO_MESSAGE],
+	]
+	for row in rows:
+		screen._process(0.5)
+		errors.append(_expect("T31 " + row[0], [state.call(), _clock_controls(screen)],
+			[row, FAST_RUNNING]))
+
+	_press(screen, "%PlayPauseButton")
+	screen.game.tribute.days_until_due = 4
+	screen.game.resources.materials = 0
+	_press(screen, "%TickButton")
+	errors.append(_expect("T31 the next tribute", [_message(screen), _clock_controls(screen)],
+		[ALERT_1, FAST_PAUSED]))
+	screen.free()
+	return _first_error(errors)
+
+
+## The steps of T32 up to the end of the game. Adds what went wrong to errors.
+func _play_to_game_over(errors: Array) -> Control:
+	var screen := _screen_with_materials(0)
+	for i in 3:
+		_press(screen, "%TickButton")
+	_choose(screen, "%SubordinateBox", ILLYANA_INDEX)
+	_choose(screen, "%TaskBox", AUDIT_INDEX)
+	errors.append(_expect("T32 assign", _assign(screen), ASSIGNED))
+	_press(screen, "%PlayPauseButton")
+	screen._process(2.0)
+	errors.append(_expect("T32 the alert", [_day(screen), _message(screen)], ["Day 5", ALERT_6]))
+	_clear_message(screen)
+	_press(screen, "%PlayPauseButton")
+	screen._process(2.0)
+	screen._process(2.0)
+	errors.append(_expect("T32 the day before", [_day(screen), _message(screen)],
+		["Day 7", NO_MESSAGE]))
+	screen._process(2.0)
+	return screen
+
+
+func test_t32_game_over() -> String:
+	var errors := []
+	var screen := _play_to_game_over(errors)
+	errors.append_array([
+		_expect("T32 day", _day(screen), "Day 8"),
+		_expect("T32 tribute", _tribute(screen), "[!] Imperial Tribute Due: 0 days (30 Materials)"),
+		_expect("T32 resources", _resources(screen),
+			["Materials: 12", "Biologics: 40", "Minerals: 27"]),
+		_expect("T32 message", _message(screen), GAME_OVER),
+		_expect("T32 clock controls", _clock_controls(screen), ALL_BLOCKED),
+		_expect("T32 other buttons", _other_buttons(screen), [true, true, true, false]),
+		_expect("T32 the audit", _entries(screen, "%TasksTab")[3].slice(0, 3),
+			[AUDIT + " (Intelligence)", "4/5 (80.0%)", "Assigned to: Courtier Illyana"]),
+		_expect("T32 log", _log_text(screen), "\n".join([
+			"Day 5: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+			"Day 6: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+			"Day 7: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+			"Day 8: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+			"Day 8: WARNING: Failed to pay Imperial tribute! Consequences incoming...",
+		])),
+	])
+	_clear_message(screen)
+	screen.show_waiting_message()
+	errors.append(_expect("T32 only one message", _message(screen), NO_MESSAGE))
+	screen.free()
+	return _first_error(errors)
+
+
+## Everything a blocked press could wrongly change, as one value.
+func _blocked_state(screen: Control) -> Array:
+	var game: GameState = screen.game
+	return [_day(screen), _tribute(screen), _resources(screen), _log_text(screen),
+		_entries(screen, "%SubordinatesTab"), _entries(screen, "%TasksTab"),
+		_clock_controls(screen), _other_buttons(screen),
+		game.day, game.resources.materials, game.resources.biologics, game.resources.minerals,
+		game.events_log.duplicate(), game.rng.state, screen.clock.speed, screen.clock.running,
+		_message(screen)]
+
+
+## T33, going on from T32. Adds what went wrong to errors.
+func _press_blocked_controls(screen: Control, errors: Array) -> void:
+	_choose(screen, "%SubordinateBox", VEX_INDEX)
+	_choose(screen, "%TaskBox", MINING_INDEX)
+	_clear_message(screen)
+	var before := _blocked_state(screen)
+	for button in ["%PlayPauseButton", "%SlowButton", "%NormalButton", "%FastButton",
+			"%TickButton", "%AssignButton"]:
+		if button == "%AssignButton":
+			_panel_node(screen, "%TasksTab", button).pressed.emit()
+		else:
+			_press(screen, button)
+		# Before any time passes, as a pause could hide a clock that had started.
+		errors.append(_expect("T33 %s, at once" % button, _blocked_state(screen), before))
+		screen._process(10.0)
+		errors.append(_expect("T33 %s, later" % button, _blocked_state(screen), before))
+	screen.show_waiting_message()
+	errors.append(_expect("T33 nothing waits", _message(screen), NO_MESSAGE))
+
+
+func test_t33_blocked_controls() -> String:
+	var errors := []
+	var screen := _play_to_game_over(errors)
+	_press_blocked_controls(screen, errors)
+	screen.free()
+	return _first_error(errors)
+
+
+## M13: an ignored press refreshes nothing, so texts changed by hand stay.
+func test_t33_blocked_controls_refresh_nothing() -> String:
+	var errors := []
+	var screen := _play_to_game_over(errors)
+	var day: Label = _panel_node(screen, "%StatusPanel", "%DayLabel")
+	var speed: Label = _panel_node(screen, "%ClockPanel", "%SpeedLabel")
+	day.text = "untouched"
+	speed.text = "untouched"
+	_press_blocked_controls(screen, errors)
+	errors.append(_expect("T33 no refresh", [day.text, speed.text], ["untouched", "untouched"]))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t34_new_game_after_game_over() -> String:
+	var errors := []
+	var screen := _play_to_game_over(errors)
+	_press_blocked_controls(screen, errors)
+	var dialog: ConfirmationDialog = screen.get_node("%NewGameDialog")
+
+	_press(screen, "%NewGameButton")
+	dialog.canceled.emit()
+	errors.append(_expect("T34 No", [_day(screen), _clock_controls(screen), _other_buttons(screen)],
+		["Day 8", ALL_BLOCKED, [true, true, true, false]]))
+
+	_press(screen, "%NewGameButton")
+	dialog.confirmed.emit()
+	errors.append_array([
+		_expect("T34 Yes", [_day(screen), _resources(screen)[0], _log_text(screen)],
+			["Day 1", "Materials: 50", ""]),
+		_expect("T34 Yes, clock controls", _clock_controls(screen), SLOW_PAUSED),
+		_expect("T34 Yes, other buttons", _other_buttons(screen), [false, false, false, false]),
+		_expect("T34 Yes, no message", _message(screen), NO_MESSAGE),
+		_expect("T34 Assign", _assign(screen), VEX_ASSIGNED),
+	])
+	_press(screen, "%PlayPauseButton")
+	screen._process(2.0)
+	errors.append(_expect("T34 Play", [_day(screen), _clock_controls(screen)],
+		["Day 2", SLOW_RUNNING]))
+	_press(screen, "%TickButton")
+	errors.append(_expect("T34 Single Tick", _day(screen), "Day 3"))
+	_press(screen, "%FastButton")
+	errors.append(_expect("T34 Fast", _clock_controls(screen), FAST_RUNNING))
+	screen.free()
+	return _first_error(errors)
+
+
+## The start of each row of T35: the next tick brings the alert.
+func _screen_before_the_alert() -> Control:
+	var screen := _screen_with_materials(23)
+	for i in 3:
+		_press(screen, "%TickButton")
+	return screen
+
+
+func test_t35_alert_behind_the_question() -> String:
+	var screen := _screen_before_the_alert()
+	var errors := []
+	screen.get_node("%NewGameDialog").visible = true
+	_press(screen, "%TickButton")
+	# M15: the screen behind shows the tick and the paused clock at once.
+	errors.append(_expect("T35 question open", [_message(screen), _day(screen), _clock_controls(screen)],
+		[NO_MESSAGE, "Day 5", SLOW_PAUSED]))
+	screen.get_node("%NewGameDialog").visible = false
+	screen.show_waiting_message()
+	errors.append(_expect("T35 question closed", _message(screen), ALERT_29))
+	_clear_message(screen)
+	screen.show_waiting_message()
+	errors.append(_expect("T35 the alert comes once", _message(screen), NO_MESSAGE))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t35_alert_behind_a_message() -> String:
+	var screen := _screen_before_the_alert()
+	var errors := []
+	_assign(screen)
+	screen.get_node("%MessageDialog").visible = true
+	_press(screen, "%TickButton")
+	errors.append(_expect("T35 message open", [_message(screen), _day(screen)],
+		[PLEASE_SELECT, "Day 5"]))
+	screen.get_node("%MessageDialog").visible = false
+	screen.show_waiting_message()
+	errors.append(_expect("T35 message closed", _message(screen), ALERT_29))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t35_new_game_throws_the_alert_away() -> String:
+	var screen := _screen_before_the_alert()
+	var dialog: ConfirmationDialog = screen.get_node("%NewGameDialog")
+	dialog.visible = true
+	_press(screen, "%TickButton")
+	dialog.visible = false
+	dialog.confirmed.emit()
+	screen.show_waiting_message()
+	var error := _expect("T35 Yes", [_message(screen), _day(screen)], [NO_MESSAGE, "Day 1"])
+	screen.free()
+	return error
+
+
+## M15: several waiting messages come one at a time, oldest first.
+func test_m15_oldest_first() -> String:
+	var screen := _screen_before_the_alert()
+	var errors := []
+	var question: ConfirmationDialog = screen.get_node("%NewGameDialog")
+	question.visible = true
+	_press(screen, "%TickButton")
+	_assign(screen)
+	errors.append(_expect("M15 both wait", _message(screen), NO_MESSAGE))
+	question.visible = false
+	for expected in [ALERT_29, PLEASE_SELECT, NO_MESSAGE]:
+		_clear_message(screen)
+		screen.show_waiting_message()
+		errors.append(_expect("M15 in order", _message(screen), expected))
+	screen.free()
+	return _first_error(errors)
+
+
+## The headless tests cannot see these work, as nothing is sent outside the tree.
+func test_m15_dialogs_are_connected_deferred() -> String:
+	var screen := _new_screen()
+	var errors := []
+	for path in ["%MessageDialog", "%NewGameDialog"]:
+		var flags: Array = screen.get_node(path).visibility_changed.get_connections().filter(
+			func(connection: Dictionary) -> bool:
+				return connection.callable == screen.show_waiting_message
+		).map(func(connection: Dictionary) -> int: return connection.flags & CONNECT_DEFERRED)
+		errors.append(_expect("M15 connection of " + path, flags, [CONNECT_DEFERRED]))
+	screen.free()
+	return _first_error(errors)

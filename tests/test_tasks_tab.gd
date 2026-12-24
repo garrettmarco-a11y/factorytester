@@ -1,6 +1,6 @@
 extends RefCounted
-## Tests T17 to T22 from hub/specs/main-screen.md, under "Tasks" (rules M8 and
-## M9), and the edge cases that touch the Tasks tab.
+## Tests T17 to T22 and T29 from hub/specs/main-screen.md, under "Tasks" and
+## "Tasks tab after game over" (rules M8, M9 and M13), and the edge cases that touch the Tasks tab.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const TAB := preload("res://scenes/ui/tasks_tab.tscn")
@@ -268,6 +268,40 @@ func test_t22_choice_follows_its_id() -> String:
 	])
 	tab.free()
 	return error
+
+
+func test_t29_game_over() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	var button: Button = tab.get_node("%AssignButton")
+	var boxes := [tab.get_node("%SubordinateBox"), tab.get_node("%TaskBox")]
+	var box_state := func() -> Array:
+		return boxes.map(func(box: OptionButton) -> Array: return [box.disabled, box.selected, box.text])
+	var chosen := [[false, ILLYANA_INDEX, "Courtier Illyana"], [false, AUDIT_INDEX, AUDIT]]
+
+	tab.refresh(game)
+	var errors := [_expect("T29 (new game): Assign disabled", button.disabled, false)]
+	_choose(tab, "%SubordinateBox", ILLYANA_INDEX)
+	_choose(tab, "%TaskBox", AUDIT_INDEX)
+	game.tribute.failed = true
+	tab.refresh(game)
+	errors.append_array([
+		_expect("T29 (game over): Assign disabled", button.disabled, true),
+		_expect("T29 (game over): boxes", box_state.call(), chosen),
+		# M13: the tab still reports every press.
+		_expect("T29 (game over): press reported", _press_assign(tab), [["illyana", "audit"]]),
+	])
+	_choose(tab, "%SubordinateBox", 0)
+	tab.refresh(game)
+	errors.append(_expect("T29 (game over): a new choice is kept", boxes[0].text, "Administrator Vex"))
+	_choose(tab, "%SubordinateBox", ILLYANA_INDEX)
+	tab.refresh(_new_game())
+	errors.append_array([
+		_expect("T29 (next game): Assign disabled", button.disabled, false),
+		_expect("T29 (next game): boxes", box_state.call(), chosen),
+	])
+	tab.free()
+	return _first_error(errors)
 
 
 func test_m9_one_signal_per_press_after_refreshes() -> String:
