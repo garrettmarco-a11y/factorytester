@@ -292,7 +292,7 @@ task:
    - If someone is left, go on with them. Nothing is logged about the missing.
    - If nobody is left, log the paused line (K9) once, however many were missing,
      and go on to the next task. Progress is kept and no draws are made, for
-     either kind of task.
+     every kind of task.
 4. Each worker takes a turn, in the order of `assigned_subordinates`:
    1. Get the amount: 1 for a duration-based task, otherwise the worker's roll (K2).
    2. Set `progress` to `progress + amount`, but no higher than
