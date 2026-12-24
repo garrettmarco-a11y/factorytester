@@ -191,12 +191,12 @@ func test_unknown_id_does_nothing() -> String:
 func test_t7_inside_a_day() -> String:
 	# [seed, amounts, log]
 	var cases := [
-		[1, [51, 31, 21], []],
-		[24, [51, 32, 28], ["Day 2: Asteroid mining yields extra minerals!"]],
-		[4, [51, 26, 20], ["Day 2: Food riots in the lower sectors - biologics consumed."]],
-		[26, [48, 31, 21], ["Day 2: Equipment malfunction - materials needed for repairs."]],
-		[2, [52, 32, 20], ["Day 2: Merchant convoy arrives with trade opportunities."]],
-		[8, [53, 32, 22], ["Day 2: Heretic cell discovered in the manufacturing district."]],
+		[1, [51, 27, 21], []],
+		[24, [51, 28, 28], ["Day 2: Asteroid mining yields extra minerals!"]],
+		[4, [51, 22, 20], ["Day 2: Food riots in the lower sectors - biologics consumed."]],
+		[26, [48, 27, 21], ["Day 2: Equipment malfunction - materials needed for repairs."]],
+		[2, [52, 28, 20], ["Day 2: Merchant convoy arrives with trade opportunities."]],
+		[8, [53, 28, 22], ["Day 2: Heretic cell discovered in the manufacturing district."]],
 	]
 	for case in cases:
 		var rng := RandomNumberGenerator.new()

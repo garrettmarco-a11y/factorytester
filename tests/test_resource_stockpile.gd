@@ -232,4 +232,4 @@ func test_t8_one_day() -> String:
 	rng.seed = 1
 	state.advance_tick()
 	return _expect("T8 [amounts, log]", [_amounts(state.resources), Array(state.events_log)],
-			[[51, 31, 21], []])
+			[[51, 27, 21], []])

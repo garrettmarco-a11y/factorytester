@@ -10,9 +10,8 @@ const AUDIT := "Test Action: Administrative Audit"
 ## Places in the boxes of a new game.
 const VEX_INDEX := 0
 const ILLYANA_INDEX := 2
-const MINING_INDEX := 0
-const NOBLES_INDEX := 2
-const AUDIT_INDEX := 3
+const QUOTA_INDEX := 0
+const AUDIT_INDEX := 2
 const TASKS_TAB_INDEX := 2
 
 const QUESTION := ["New Game", "Are you sure you want to start a new game?", "Yes", "No"]
@@ -20,7 +19,7 @@ const PLEASE_SELECT := ["Assignment", "Please select both a subordinate and a ta
 const ASSIGNED := ["Assignment", "Courtier Illyana assigned to Test Action: Administrative Audit"]
 const REFUSED := ["Assignment Failed", "Could not assign subordinate to task"]
 
-const VEX_ASSIGNED := ["Assignment", "Administrator Vex assigned to Improve Mining Operations"]
+const VEX_ASSIGNED := ["Assignment", "Administrator Vex assigned to Foundry Quota"]
 const NO_MESSAGE := ["", ""]
 const GAME_OVER := ["Game Over",
 	"The Imperial tribute was not paid. The game is over. Press New Game to play again."]
@@ -28,8 +27,8 @@ const ALERT_29 := ["Low Materials",
 	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 29."]
 const ALERT_6 := ["Low Materials",
 	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 6."]
-const ALERT_1 := ["Low Materials",
-	"The Imperial tribute is due in 3 days. It needs 30 Materials, and you have 1."]
+const ALERT_18_OF_40 := ["Low Materials",
+	"The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 18."]
 
 ## What _clock_controls gives in each state.
 const SLOW_PAUSED := ["Play", "Speed: Slow (paused)", true, false, false]
@@ -44,16 +43,6 @@ const NEW_SUBORDINATES := [
 		"Need: Personal guard detail (not fulfilled)"],
 	["Courtier Illyana", "Logistics: D6+D10 | Security: D10 | Intelligence: 2D3",
 		"Need: Luxurious quarters (not fulfilled)"],
-]
-const NEW_TASKS := [
-	["Improve Mining Operations (Logistics)", "0/15 (0.0%)",
-		"Description: Increase mineral extraction efficiency"],
-	["Security Patrol Schedule (Security)", "0/12 (0.0%)",
-		"Description: Organize patrols to maintain order"],
-	["Noble Relations (Intelligence)", "0/20 (0.0%)",
-		"Description: Gather intelligence on local noble houses"],
-	["Test Action: Administrative Audit (Intelligence)", "0/5 (0.0%)",
-		"Description: Development test: completes after exactly five simulation ticks."],
 ]
 
 
@@ -121,6 +110,19 @@ func _entries(screen: Control, tab: String) -> Array:
 				func(label: Node) -> String: return label.text))
 
 
+## The entries of the Tasks tab in a new game. The descriptions come from the
+## tasks, as tasks.md owns their wording.
+func _new_tasks(screen: Control) -> Array:
+	var entries := [
+		["Foundry Quota (Logistics)", "0/15 (0.0%)", "Pays: 12 Materials"],
+		["Hydroponics Harvest (Logistics)", "0/15 (0.0%)", "Pays: 12 Biologics"],
+		["Test Action: Administrative Audit (Intelligence)", "0/5 (0.0%)"],
+	]
+	for i in entries.size():
+		entries[i].append("Description: " + screen.game.tasks[i].description)
+	return entries
+
+
 func _log_text(screen: Control) -> String:
 	return _panel_node(screen, "%EventsTab", "%LogText").get_parsed_text().strip_edges()
 
@@ -165,7 +167,7 @@ func test_t24_launch() -> String:
 		_expect("T24 resources", _resources(screen),
 			["Materials: 50", "Biologics: 30", "Minerals: 20"]),
 		_expect("T24 subordinates", _entries(screen, "%SubordinatesTab"), NEW_SUBORDINATES),
-		_expect("T24 tasks", _entries(screen, "%TasksTab"), NEW_TASKS),
+		_expect("T24 tasks", _entries(screen, "%TasksTab"), _new_tasks(screen)),
 		_expect("T24 choices", _choices(screen), ["", ""]),
 		_expect("T24 log", _log_text(screen), ""),
 	])
@@ -249,7 +251,7 @@ func test_t26_new_game() -> String:
 			["Materials: 50", "Biologics: 30", "Minerals: 20"]),
 		_expect("T26 Yes, log", _log_text(screen), ""),
 		# No "Assigned to" line in any entry.
-		_expect("T26 Yes, tasks", tasks, NEW_TASKS),
+		_expect("T26 Yes, tasks", tasks, _new_tasks(screen)),
 		_expect("T26 Yes, nobody is working",
 			subordinates.map(func(entry: Array) -> String: return entry[0]),
 			["Administrator Vex", "Strategos Korrath", "Courtier Illyana"]),
@@ -349,12 +351,12 @@ func test_t27_messages() -> String:
 	errors.append(_expect("T27 the Subordinates tab is refreshed",
 		_entries(screen, "%SubordinatesTab")[2][0], "Courtier Illyana (Working on: %s)" % AUDIT))
 	errors.append(_expect("T27 the Tasks tab is refreshed",
-		_entries(screen, "%TasksTab")[3][2], "Assigned to: Courtier Illyana"))
+		_entries(screen, "%TasksTab")[2][2], "Assigned to: Courtier Illyana"))
 
 	errors.append(_expect("T27 the same again", _assign(screen), ASSIGNED))
 	errors.append(_unchanged(screen, "T27 the same again"))
 
-	_choose(screen, "%TaskBox", NOBLES_INDEX)
+	_choose(screen, "%TaskBox", QUOTA_INDEX)
 	errors.append(_expect("T27 Illyana is busy", _assign(screen), REFUSED))
 	errors.append(_unchanged(screen, "T27 Illyana is busy"))
 
@@ -382,11 +384,11 @@ func test_t28_walkthrough() -> String:
 	_press(screen, "%PlayPauseButton")
 
 	var rows := [
-		["Day 2", "Imperial Tribute Due: 6 days (30 Materials)", "1/5 (20.0%)", 51, 31, 20],
-		["Day 3", "Imperial Tribute Due: 5 days (30 Materials)", "2/5 (40.0%)", 54, 32, 22],
-		["Day 4", "Imperial Tribute Due: 4 days (30 Materials)", "3/5 (60.0%)", 55, 34, 24],
-		["Day 5", "[!] Imperial Tribute Due: 3 days (30 Materials)", "4/5 (80.0%)", 56, 35, 24],
-		["Day 6", "[!] Imperial Tribute Due: 2 days (30 Materials)", "not in the list", 58, 37, 26],
+		["Day 2", "Imperial Tribute Due: 6 days (30 Materials)", "1/5 (20.0%)", 51, 27, 20],
+		["Day 3", "Imperial Tribute Due: 5 days (30 Materials)", "2/5 (40.0%)", 54, 24, 22],
+		["Day 4", "Imperial Tribute Due: 4 days (30 Materials)", "3/5 (60.0%)", 55, 22, 24],
+		["Day 5", "[!] Imperial Tribute Due: 3 days (30 Materials)", "4/5 (80.0%)", 56, 19, 24],
+		["Day 6", "[!] Imperial Tribute Due: 2 days (30 Materials)", "not in the list", 58, 17, 26],
 	]
 	for i in rows.size():
 		screen._process(2.0)
@@ -504,6 +506,7 @@ func test_t30_low_materials_alert() -> String:
 
 func test_t31_alert_once_per_tribute() -> String:
 	var screen := _screen_with_materials(23)
+	screen.game.resources.biologics = 1000
 	var errors := []
 	var state := func() -> Array:
 		return [_day(screen), _tribute(screen), _resources(screen)[0], _message(screen)]
@@ -535,19 +538,23 @@ func test_t31_alert_once_per_tribute() -> String:
 	var rows := [
 		["Day 6", "[!] Imperial Tribute Due: 2 days (30 Materials)", "Materials: 31", NO_MESSAGE],
 		["Day 7", "[!] Imperial Tribute Due: 1 day (30 Materials)", "Materials: 34", NO_MESSAGE],
-		["Day 8", "Imperial Tribute Due: 30 days (30 Materials)", "Materials: 5", NO_MESSAGE],
+		["Day 8", "Imperial Tribute Due: 10 days (40 Materials)", "Materials: 5", NO_MESSAGE],
 	]
 	for row in rows:
 		screen._process(0.5)
 		errors.append(_expect("T31 " + row[0], [state.call(), _clock_controls(screen)],
 			[row, FAST_RUNNING]))
 
-	_press(screen, "%PlayPauseButton")
-	screen.game.tribute.days_until_due = 4
-	screen.game.resources.materials = 0
-	_press(screen, "%TickButton")
-	errors.append(_expect("T31 the next tribute", [_message(screen), _clock_controls(screen)],
-		[ALERT_1, FAST_PAUSED]))
+	for i in 6:
+		screen._process(0.5)
+		errors.append(_expect("T31 no alert on day %d" % (i + 9), _message(screen), NO_MESSAGE))
+	errors.append(_expect("T31 Day 14", [state.call(), _clock_controls(screen)],
+		[["Day 14", "Imperial Tribute Due: 4 days (40 Materials)", "Materials: 15", NO_MESSAGE],
+		FAST_RUNNING]))
+	screen._process(0.5)
+	errors.append(_expect("T31 the next tribute", [state.call(), _clock_controls(screen)],
+		[["Day 15", "[!] Imperial Tribute Due: 3 days (40 Materials)", "Materials: 18",
+		ALERT_18_OF_40], FAST_PAUSED]))
 	screen.free()
 	return _first_error(errors)
 
@@ -580,11 +587,11 @@ func test_t32_game_over() -> String:
 		_expect("T32 day", _day(screen), "Day 8"),
 		_expect("T32 tribute", _tribute(screen), "[!] Imperial Tribute Due: 0 days (30 Materials)"),
 		_expect("T32 resources", _resources(screen),
-			["Materials: 12", "Biologics: 40", "Minerals: 27"]),
+			["Materials: 12", "Biologics: 12", "Minerals: 27"]),
 		_expect("T32 message", _message(screen), GAME_OVER),
 		_expect("T32 clock controls", _clock_controls(screen), ALL_BLOCKED),
 		_expect("T32 other buttons", _other_buttons(screen), [true, true, true, false]),
-		_expect("T32 the audit", _entries(screen, "%TasksTab")[3].slice(0, 3),
+		_expect("T32 the audit", _entries(screen, "%TasksTab")[2].slice(0, 3),
 			[AUDIT + " (Intelligence)", "4/5 (80.0%)", "Assigned to: Courtier Illyana"]),
 		_expect("T32 log", _log_text(screen), "\n".join([
 			"Day 5: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
@@ -615,7 +622,7 @@ func _blocked_state(screen: Control) -> Array:
 ## T33, going on from T32. Adds what went wrong to errors.
 func _press_blocked_controls(screen: Control, errors: Array) -> void:
 	_choose(screen, "%SubordinateBox", VEX_INDEX)
-	_choose(screen, "%TaskBox", MINING_INDEX)
+	_choose(screen, "%TaskBox", QUOTA_INDEX)
 	_clear_message(screen)
 	var before := _blocked_state(screen)
 	for button in ["%PlayPauseButton", "%SlowButton", "%NormalButton", "%FastButton",

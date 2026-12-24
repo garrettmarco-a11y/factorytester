@@ -1,5 +1,5 @@
 extends RefCounted
-## Tests T13 to T17 of hub/specs/resources.md.
+## Tests T13 to T18 of hub/specs/resources.md.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 
@@ -45,11 +45,17 @@ func _check_meals(label: String, meals: Array) -> String:
 
 
 func test_t13_new_population() -> String:
-	var population := Population.new()
-	var needed := population.food_needed()
-	return _expect("T13 [size, hungry_days, starved, food_needed]",
-			[population.size, population.hungry_days, population.starved, needed],
-			[4000, 0, false, 4])
+	var in_a_game := GameState.new(RandomNumberGenerator.new()).population
+	for population: Population in [Population.new(), in_a_game]:
+		var label := "T13 %s [size, hungry_days, starved, food_needed]" % (
+				"in a new game" if population == in_a_game else "on its own")
+		var needed := population.food_needed()
+		var error := _expect(label,
+				[population.size, population.hungry_days, population.starved, needed],
+				[4000, 0, false, 4])
+		if error != "":
+			return error
+	return ""
 
 
 func test_t14_one_meal() -> String:
@@ -110,4 +116,31 @@ func test_t17_not_in_a_row() -> String:
 		[5, 1, 0, false, []],
 		[0, 0, 1, false, [_hungry(8, 0)]],
 		[0, 0, 2, false, [_hungry(9, 0)]],
+	])
+
+
+func test_t18_whole_days() -> String:
+	var rng := RandomNumberGenerator.new()
+	var state := GameState.new(rng)
+	state.tasks = []
+	state.resources.biologics = 0
+	# After construction, which makes draws.
+	rng.seed = 1
+	# [day, amounts, hungry_days, cause]
+	for row: Array in [
+		[2, [51, 0, 21], 1, GameState.GameOverCause.NONE],
+		[3, [54, 0, 23], 2, GameState.GameOverCause.NONE],
+		[4, [56, 0, 25], 3, GameState.GameOverCause.FAMINE],
+	]:
+		state.advance_tick()
+		var error := _expect("T18 [day, amounts, hungry_days, cause]",
+				[state.day, _amounts(state.resources), state.population.hungry_days, state.game_over_cause()],
+				row)
+		if error != "":
+			return error
+	return _expect("T18 log", Array(state.events_log), [
+		"Day 2: The city went hungry. It needed 4 Biologics and had 1.",
+		"Day 3: The city went hungry. It needed 4 Biologics and had 2.",
+		"Day 4: The city went hungry. It needed 4 Biologics and had 1.",
+		"Day 4: FAMINE: The city has starved.",
 	])

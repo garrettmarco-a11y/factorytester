@@ -4,10 +4,14 @@ extends RefCounted
 ## Specs: hub/specs/daily-tick.md (G1 to G8) and hub/specs/tasks.md (K3 to K5
 ## and K7 to K10).
 
+## What ended the game. Only one cause can ever be set.
+enum GameOverCause { NONE, TRIBUTE, FAMINE }
+
 ## The only source of randomness.
 var rng: RandomNumberGenerator
 var day: int = 1
 var resources := ResourceStockpile.new()
+var population := Population.new()
 var subordinates: Array[Subordinate] = []
 ## Active tasks, in the order they are worked.
 var tasks: Array[SimTask] = []
@@ -67,13 +71,23 @@ func assign_subordinate_to_task(subordinate_id: String, task_id: String) -> bool
 	return true
 
 
-## Only a failed tribute ends the game.
+## Worked out from the population and the tribute each time, never stored.
+func game_over_cause() -> GameOverCause:
+	if population.starved:
+		return GameOverCause.FAMINE
+	if tribute.failed:
+		return GameOverCause.TRIBUTE
+	return GameOverCause.NONE
+
+
+## A famine or a failed tribute ends the game.
 func is_game_over() -> bool:
-	return tribute.failed
+	return game_over_cause() != GameOverCause.NONE
 
 
 ## One day. The order of the steps is fixed by rule G4: it decides the order of
-## the draws and of the log lines. Does nothing once the game is over.
+## the draws and of the log lines. A famine or a failed tribute ends the day at
+## once. Does nothing once the game is over.
 func advance_tick() -> void:
 	if is_game_over():
 		return
@@ -83,6 +97,9 @@ func advance_tick() -> void:
 		_work_task(task)
 	_remove_complete_tasks()
 	resources.generate_daily(rng)
+	events_log.append_array(population.eat(resources, day))
+	if is_game_over():
+		return
 	if tribute.is_due():
 		events_log.append(tribute.handle(resources, day))
 		if is_game_over():
@@ -92,12 +109,12 @@ func advance_tick() -> void:
 
 
 func _add_starting_tasks() -> void:
-	add_task("mining", "Improve Mining Operations", Subordinate.GovernanceArea.LOGISTICS, 15,
-			"Increase mineral extraction efficiency")
-	add_task("patrol", "Security Patrol Schedule", Subordinate.GovernanceArea.SECURITY, 12,
-			"Organize patrols to maintain order")
-	add_task("nobles", "Noble Relations", Subordinate.GovernanceArea.INTELLIGENCE, 20,
-			"Gather intelligence on local noble houses")
+	add_task("quota", "Foundry Quota", Subordinate.GovernanceArea.LOGISTICS, Balance.QUOTA_PROGRESS,
+			"Run the foundries to add Materials to the stockpile", -1,
+			ResourceStockpile.ResourceType.MATERIALS, Balance.QUOTA_PAYOUT)
+	add_task("harvest", "Hydroponics Harvest", Subordinate.GovernanceArea.LOGISTICS, Balance.HARVEST_PROGRESS,
+			"Bring in the hydroponics crop to add Biologics to the stockpile", -1,
+			ResourceStockpile.ResourceType.BIOLOGICS, Balance.HARVEST_PAYOUT)
 	add_task("audit", "Test Action: Administrative Audit", Subordinate.GovernanceArea.INTELLIGENCE, 5,
 			"Development test: completes after exactly five simulation ticks.", 5)
 
