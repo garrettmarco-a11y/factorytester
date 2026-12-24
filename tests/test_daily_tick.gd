@@ -261,7 +261,7 @@ func test_t1_new_game() -> String:
 	var state := GameState.new(rng)
 	var tasks := []
 	for task in state.tasks:
-		tasks.append([task.id, task.progress, task.assigned_subordinate])
+		tasks.append([task.id, task.progress, task.assigned_subordinates.duplicate()])
 	var current_tasks := []
 	for subordinate in state.subordinates:
 		current_tasks.append(subordinate.current_task)
@@ -271,7 +271,7 @@ func test_t1_new_game() -> String:
 		["T1 resources", _amounts(state), [50, 30, 20]],
 		["T1 subordinates", _subordinate_ids(state), ["vex", "korrath", "illyana"]],
 		["T1 current tasks", current_tasks, ["", "", ""]],
-		["T1 tasks", tasks, [["mining", 0, ""], ["patrol", 0, ""], ["nobles", 0, ""], ["audit", 0, ""]]],
+		["T1 tasks", tasks, [["mining", 0, []], ["patrol", 0, []], ["nobles", 0, []], ["audit", 0, []]]],
 		["T1 completed_tasks", state.completed_tasks.size(), 0],
 		["T1 events_log", state.events_log.size(), 0],
 		["T1 days until due", state.tribute.days_until_due, 7],
@@ -732,7 +732,7 @@ func test_t14_failing_tick() -> String:
 func _snapshot(state: GameState) -> Array:
 	var tasks := []
 	for task in state.tasks:
-		tasks.append([task.id, task.progress, task.assigned_subordinate])
+		tasks.append([task.id, task.progress, task.assigned_subordinates.duplicate()])
 	var subordinates := []
 	for subordinate in state.subordinates:
 		subordinates.append([subordinate.id, subordinate.current_task])
@@ -770,7 +770,7 @@ func test_t15_nothing_changes_after_a_miss() -> String:
 		["T15 days until due", state.tribute.days_until_due, 0],
 		["T15 resources", _amounts(state), [29, 32, 21]],
 		["T15 progress of later", state.tasks[0].progress, 0],
-		["T15 later is assigned to", state.tasks[0].assigned_subordinate, "agent"],
+		["T15 later is assigned to", state.tasks[0].assigned_subordinates, ["agent"]],
 		["T15 number of log lines", state.events_log.size(), 3],
 		["T15 last line", state.events_log[-1], MISSED_DAY_2],
 	])
@@ -811,12 +811,12 @@ func test_t17_new_game_after_game_over() -> String:
 	var second := GameState.new(rng)
 	var tasks := []
 	for task in second.tasks:
-		tasks.append([task.id, task.progress, task.assigned_subordinate])
+		tasks.append([task.id, task.progress, task.assigned_subordinates.duplicate()])
 	error = _expect_all([
 		["T17 day", second.day, 1],
 		["T17 resources", _amounts(second), [50, 30, 20]],
 		["T17 subordinates", _subordinate_ids(second), ["vex", "korrath", "illyana"]],
-		["T17 tasks", tasks, [["mining", 0, ""], ["patrol", 0, ""], ["nobles", 0, ""], ["audit", 0, ""]]],
+		["T17 tasks", tasks, [["mining", 0, []], ["patrol", 0, []], ["nobles", 0, []], ["audit", 0, []]]],
 		["T17 completed_tasks", second.completed_tasks.size(), 0],
 		["T17 events_log", second.events_log.size(), 0],
 		["T17 days until due", second.tribute.days_until_due, 7],

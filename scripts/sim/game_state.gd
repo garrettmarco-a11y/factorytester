@@ -11,7 +11,8 @@ var resources := ResourceStockpile.new()
 var subordinates: Array[Subordinate] = []
 ## Active tasks, in the order they are worked.
 var tasks: Array[SimTask] = []
-## Finished tasks, in order of completion.
+## Finished tasks that do not pay, in order of completion. A paying task stays
+## in `tasks` and starts again.
 var completed_tasks: Array[SimTask] = []
 ## Oldest line first. Lines are only ever added.
 var events_log: Array[String] = []
@@ -28,7 +29,8 @@ func _init(p_rng: RandomNumberGenerator) -> void:
 
 
 ## Each task needs a different id. A duration of 0 or more makes the task
-## duration-based and replaces required_progress.
+## duration-based and replaces required_progress. A payout_amount above 0 makes
+## it a paying task, which needs a ResourceStockpile.ResourceType as payout_type.
 func add_task(
 	id: String,
 	name: String,
@@ -36,12 +38,17 @@ func add_task(
 	required_progress: int = 10,
 	description: String = "",
 	duration_ticks: int = -1,
+	payout_type: int = -1,
+	payout_amount: int = 0,
 ) -> void:
-	tasks.append(SimTask.new(id, name, area, required_progress, description, duration_ticks))
+	tasks.append(SimTask.new(id, name, area, required_progress, description, duration_ticks,
+			payout_type, payout_amount))
 
 
-## Returns false and changes nothing if either is unknown or already taken, or
-## if the task is complete. Repeating an existing assignment returns true.
+## Returns false and changes nothing if either is unknown, if the task is
+## complete, if the subordinate has another task, or if the task does not pay and
+## someone else is on it. A paying task takes any number of subordinates.
+## Repeating an existing assignment returns true and changes nothing.
 func assign_subordinate_to_task(subordinate_id: String, task_id: String) -> bool:
 	var subordinate := _find_subordinate(subordinate_id)
 	if subordinate == null:
@@ -51,10 +58,12 @@ func assign_subordinate_to_task(subordinate_id: String, task_id: String) -> bool
 		return false
 	if subordinate.current_task != "" and subordinate.current_task != task_id:
 		return false
-	if task.assigned_subordinate != "" and task.assigned_subordinate != subordinate_id:
+	var already_assigned := task.assigned_subordinates.has(subordinate_id)
+	if not task.is_paying and not task.assigned_subordinates.is_empty() and not already_assigned:
 		return false
 	subordinate.current_task = task_id
-	task.assigned_subordinate = subordinate_id
+	if not already_assigned:
+		task.assigned_subordinates.append(subordinate_id)
 	return true
 
 
@@ -93,29 +102,59 @@ func _add_starting_tasks() -> void:
 			"Development test: completes after exactly five simulation ticks.", 5)
 
 
-## Leaves a completed task in `tasks`, so that the caller can loop over them.
+## One day of work on this task. Its workers take turns in the order they were
+## assigned, until it is complete. Never changes `tasks`, so that the caller can
+## loop over them.
 func _work_task(task: SimTask) -> void:
-	if task.assigned_subordinate == "" or task.is_complete:
+	if task.assigned_subordinates.is_empty() or task.is_complete:
 		return
-	var subordinate := _find_subordinate(task.assigned_subordinate)
-	if subordinate == null:
-		task.assigned_subordinate = ""
+	var workers := _drop_missing_workers(task)
+	if workers.is_empty():
 		events_log.append("Day %d: Task '%s' paused because its assigned subordinate is missing." % [day, task.name])
 		return
 
-	var amount := 1 if task.duration_ticks >= 0 else subordinate.roll_for_area(task.area, rng)
-	task.progress = mini(task.required_progress, task.progress + amount)
-	# The full amount, even if the cap cut it short.
-	events_log.append("Day %d: %s made %d progress on %s" % [day, subordinate.name, amount, task.name])
+	for worker in workers:
+		var amount := 1 if task.duration_ticks >= 0 else worker.roll_for_area(task.area, rng)
+		task.progress = mini(task.required_progress, task.progress + amount)
+		# The full amount, even if the cap cut it short.
+		events_log.append("Day %d: %s made %d progress on %s" % [day, worker.name, amount, task.name])
+		if task.is_complete:
+			_finish_task(task, workers)
+			# The workers still to come make no draws today.
+			return
 
-	if task.is_complete:
+
+## Takes the ids nobody has off the task, and returns the workers who are left.
+func _drop_missing_workers(task: SimTask) -> Array[Subordinate]:
+	var workers: Array[Subordinate] = []
+	var ids: Array[String] = []
+	for id in task.assigned_subordinates:
+		var worker := _find_subordinate(id)
+		if worker != null:
+			workers.append(worker)
+			ids.append(id)
+	task.assigned_subordinates = ids
+	return workers
+
+
+## Frees every worker. A paying task pays and goes back to 0; any other is
+## listed as completed and stays complete.
+func _finish_task(task: SimTask, workers: Array[Subordinate]) -> void:
+	for worker in workers:
+		worker.current_task = ""
+	task.assigned_subordinates.clear()
+	var line := "Day %d: Task '%s' completed!" % [day, task.name]
+	if task.is_paying:
+		resources.add(task.payout_type, task.payout_amount)
+		task.progress = 0
+		line += " +%d %s." % [task.payout_amount, ResourceStockpile.type_name(task.payout_type)]
+	else:
 		completed_tasks.append(task)
-		subordinate.current_task = ""
-		task.assigned_subordinate = ""
-		events_log.append("Day %d: Task '%s' completed!" % [day, task.name])
+	events_log.append(line)
 
 
-## Also drops tasks that required 0 progress, which are never listed as completed.
+## A paying task that was just finished is back at 0, so it stays. Also drops
+## tasks that required 0 progress, which are never listed as completed.
 func _remove_complete_tasks() -> void:
 	var remaining: Array[SimTask] = []
 	for task in tasks:
