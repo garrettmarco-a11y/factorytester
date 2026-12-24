@@ -1,6 +1,5 @@
 extends RefCounted
 ## The five prototype tests and T1 to T21 and T23 to T38 of hub/specs/tasks.md.
-## T3 still checks the four old starting tasks.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const LOGISTICS := Subordinate.GovernanceArea.LOGISTICS
@@ -17,16 +16,27 @@ func _pool(dice: Array[int]) -> DicePool:
 	return pool
 
 
-## The spec's standard setup. The generator is set to seed 1 afterwards.
-func _state() -> GameState:
+## The spec's starting-list setup: places 0 quota, 1 harvest and 2 audit. The
+## numbers are set here, so that tuning Balance breaks only T3. The generator is
+## set to seed 1 afterwards.
+func _starting_list_state() -> GameState:
 	var state := GameState.new(RandomNumberGenerator.new())
 	state.subordinates = [
 		Subordinate.new("agent", "Test Administrator", _pool([6]), _pool([6]), _pool([6])),
 	]
+	for place in [0, 1]:
+		state.tasks[place].required_progress = 15
+		state.tasks[place].payout_amount = 12
+	state.rng.seed = 1
+	return state
+
+
+## The spec's standard setup: the same with no tasks.
+func _state() -> GameState:
+	var state := _starting_list_state()
 	state.tasks = []
 	state.completed_tasks = []
 	state.events_log = []
-	state.rng.seed = 1
 	return state
 
 
@@ -39,19 +49,6 @@ func _add_second(state: GameState) -> Subordinate:
 func _add_third(state: GameState) -> void:
 	state.subordinates.append(
 			Subordinate.new("third", "Third Administrator", _pool([3]), _pool([3]), _pool([3])))
-
-
-## The spec's starting-list setup: places 0 quota, 1 harvest and 2 audit.
-## GameState itself still starts with the four old tasks.
-func _starting_list_state() -> GameState:
-	var state := _state()
-	state.add_task("quota", "Foundry Quota", LOGISTICS, 15,
-			"Run the foundries to add Materials to the stockpile", -1, MATERIALS, 12)
-	state.add_task("harvest", "Hydroponics Harvest", LOGISTICS, 15,
-			"Bring in the hydroponics crop to add Biologics to the stockpile", -1, BIOLOGICS, 12)
-	state.add_task("audit", "Test Action: Administrative Audit", INTELLIGENCE, 5,
-			"Development test: completes after exactly five simulation ticks.", 5)
-	return state
 
 
 ## Assigns each subordinate in turn. Returns "" if all were accepted.
@@ -233,16 +230,15 @@ func test_t3_starting_tasks() -> String:
 	var actual := []
 	for task in state.tasks:
 		actual.append([task.id, task.name, task.area, task.required_progress, task.duration_ticks,
-				task.description, task.progress, task.assigned_subordinates.duplicate()])
+				task.payout_type, task.payout_amount, task.description, task.progress,
+				task.assigned_subordinates.duplicate()])
 	return _expect_all([
 		["T3 tasks", actual, [
-			["mining", "Improve Mining Operations", 0, 15, -1,
-					"Increase mineral extraction efficiency", 0, []],
-			["patrol", "Security Patrol Schedule", 1, 12, -1,
-					"Organize patrols to maintain order", 0, []],
-			["nobles", "Noble Relations", 2, 20, -1,
-					"Gather intelligence on local noble houses", 0, []],
-			["audit", "Test Action: Administrative Audit", 2, 5, 5,
+			["quota", "Foundry Quota", 0, Balance.QUOTA_PROGRESS, -1, MATERIALS, Balance.QUOTA_PAYOUT,
+					"Run the foundries to add Materials to the stockpile", 0, []],
+			["harvest", "Hydroponics Harvest", 0, Balance.HARVEST_PROGRESS, -1, BIOLOGICS, Balance.HARVEST_PAYOUT,
+					"Bring in the hydroponics crop to add Biologics to the stockpile", 0, []],
+			["audit", "Test Action: Administrative Audit", 2, 5, 5, -1, 0,
 					"Development test: completes after exactly five simulation ticks.", 0, []],
 		]],
 		["T3 completed_tasks", state.completed_tasks.size(), 0],

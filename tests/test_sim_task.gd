@@ -50,9 +50,9 @@ func test_t1_defaults() -> String:
 
 
 func test_k3_all_arguments_of_a_skill_task() -> String:
-	var task := SimTask.new("nobles", "Noble Relations", INTELLIGENCE, 20, "Gather intelligence")
+	var task := SimTask.new("houses", "Noble Relations", INTELLIGENCE, 20, "Gather intelligence")
 	return _check_fields("K3", task, {
-		"id": "nobles",
+		"id": "houses",
 		"name": "Noble Relations",
 		"area": 2,
 		"progress": 0,

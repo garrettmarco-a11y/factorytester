@@ -7,15 +7,14 @@ const TAB := preload("res://scenes/ui/tasks_tab.tscn")
 
 const SUBORDINATE_NAMES := ["Administrator Vex", "Strategos Korrath", "Courtier Illyana"]
 const TASK_NAMES := [
-	"Improve Mining Operations",
-	"Security Patrol Schedule",
-	"Noble Relations",
+	"Foundry Quota",
+	"Hydroponics Harvest",
 	"Test Action: Administrative Audit",
 ]
 const AUDIT := "Test Action: Administrative Audit"
 ## Places in the boxes of a new game.
 const ILLYANA_INDEX := 2
-const AUDIT_INDEX := 3
+const AUDIT_INDEX := 2
 
 
 func _new_game() -> GameState:
@@ -24,20 +23,20 @@ func _new_game() -> GameState:
 	return GameState.new(rng)
 
 
-## A new game with the starting tasks of tasks.md, rule K5. GameState itself
-## still starts with the four old ones.
-func _paying_game() -> GameState:
-	var game := _new_game()
-	game.tasks.clear()
-	game.add_task("quota", "Foundry Quota", Subordinate.GovernanceArea.LOGISTICS, 15,
-			"Run the foundries to add Materials to the stockpile", -1,
-			ResourceStockpile.ResourceType.MATERIALS, 12)
-	game.add_task("harvest", "Hydroponics Harvest", Subordinate.GovernanceArea.LOGISTICS, 15,
-			"Bring in the hydroponics crop to add Biologics to the stockpile", -1,
-			ResourceStockpile.ResourceType.BIOLOGICS, 12)
-	game.add_task("audit", AUDIT, Subordinate.GovernanceArea.INTELLIGENCE, 5,
-			"Development test: completes after exactly five simulation ticks.", 5)
-	return game
+## The entries of a new game. An empty assigned_line means that quota has none.
+## The descriptions come from the tasks, as tasks.md owns their wording.
+func _new_entries(game: GameState, assigned_line: String = "") -> Array:
+	var quota := ["Foundry Quota (Logistics)", "0/15 (0.0%)", "Pays: 12 Materials"]
+	if assigned_line != "":
+		quota.append(assigned_line)
+	var entries := [
+		quota,
+		["Hydroponics Harvest (Logistics)", "0/15 (0.0%)", "Pays: 12 Biologics"],
+		["Test Action: Administrative Audit (Intelligence)", "0/5 (0.0%)"],
+	]
+	for i in entries.size():
+		entries[i].append("Description: " + game.tasks[i].description)
+	return entries
 
 
 ## Returns "" if both are equal, or a message starting with this label.
@@ -108,17 +107,9 @@ func _snapshot(game: GameState) -> Array:
 
 func test_t17_new_game_list() -> String:
 	var tab: Control = TAB.instantiate()
-	tab.refresh(_new_game())
-	var error := _expect("T17", _entries(tab), [
-		["Improve Mining Operations (Logistics)", "0/15 (0.0%)",
-			"Description: Increase mineral extraction efficiency"],
-		["Security Patrol Schedule (Security)", "0/12 (0.0%)",
-			"Description: Organize patrols to maintain order"],
-		["Noble Relations (Intelligence)", "0/20 (0.0%)",
-			"Description: Gather intelligence on local noble houses"],
-		["Test Action: Administrative Audit (Intelligence)", "0/5 (0.0%)",
-			"Description: Development test: completes after exactly five simulation ticks."],
-	])
+	var game := _new_game()
+	tab.refresh(game)
+	var error := _expect("T17", _entries(tab), _new_entries(game))
 	tab.free()
 	return error
 
@@ -129,27 +120,30 @@ func test_t18_progress_and_assignment() -> String:
 	tab.refresh(game)
 	game.tasks[0].progress = 10
 	game.tasks[1].progress = 1
-	game.tasks[3].progress = 4
+	game.tasks[2].progress = 4
 	game.assign_subordinate_to_task("illyana", "audit")
 	tab.refresh(game)
 
 	var entries := _entries(tab)
-	var error := _expect("T18: number of entries", entries.size(), 4)
+	var error := _expect("T18: number of entries", entries.size(), 3)
 	if error == "":
 		error = _first_error([
 			_expect("T18: progress texts", entries.map(func(texts: Array) -> String: return texts[1]),
-				["10/15 (66.7%)", "1/12 (8.3%)", "0/20 (0.0%)", "4/5 (80.0%)"]),
+				["10/15 (66.7%)", "1/15 (6.7%)", "4/5 (80.0%)"]),
 			_expect("T18: number of lines", entries.map(func(texts: Array) -> int: return texts.size()),
-				[3, 3, 3, 4]),
-			_expect("T18: audit entry", entries[3], [
+				[4, 4, 4]),
+			_expect("T18: entries with an assigned line", entries.map(func(texts: Array) -> bool:
+				return texts.any(func(text: String) -> bool: return text.begins_with("Assigned to:"))),
+				[false, false, true]),
+			_expect("T18: audit entry", entries[2], [
 				"Test Action: Administrative Audit (Intelligence)",
 				"4/5 (80.0%)",
 				"Assigned to: Courtier Illyana",
-				"Description: Development test: completes after exactly five simulation ticks.",
+				"Description: " + game.tasks[2].description,
 			]),
 		])
-	var bar_values := [66.7, 8.3, 0.0, 80.0]
-	for i in 4:
+	var bar_values := [66.7, 6.7, 80.0]
+	for i in 3:
 		if error != "":
 			break
 		var bars := tab.get_node("%List").get_child(i).find_children("*", "ProgressBar", true, false)
@@ -175,9 +169,9 @@ func test_t19_no_description() -> String:
 	tab.refresh(game)
 	var entries := _entries(tab)
 	var error := _first_error([
-		_expect("T19: number of entries", entries.size(), 4),
-		_expect("T19: mining entry", entries[0],
-			["Improve Mining Operations (Logistics)", "0/15 (0.0%)"]),
+		_expect("T19: number of entries", entries.size(), 3),
+		_expect("T19: quota entry", entries[0],
+			["Foundry Quota (Logistics)", "0/15 (0.0%)", "Pays: 12 Materials"]),
 	])
 	tab.free()
 	return error
@@ -187,9 +181,9 @@ func test_t20_choices_and_nothing_chosen() -> String:
 	var tab: Control = TAB.instantiate()
 	var game := _new_game()
 	var error := ""
-	for state in ["first refresh", "second refresh", "vex assigned to mining"]:
-		if state == "vex assigned to mining":
-			game.assign_subordinate_to_task("vex", "mining")
+	for state in ["first refresh", "second refresh", "vex assigned to quota"]:
+		if state == "vex assigned to quota":
+			game.assign_subordinate_to_task("vex", "quota")
 		tab.refresh(game)
 		if error == "":
 			error = _first_error([
@@ -251,8 +245,8 @@ func test_t22_choices_survive() -> String:
 		tab.refresh(game)
 		if error == "":
 			error = _first_error([
-				_expect("T22 (finished): tasks", _choices(tab, "%TaskBox"), TASK_NAMES.slice(0, 3)),
-				_expect("T22 (finished): entries", _entries(tab).size(), 3),
+				_expect("T22 (finished): tasks", _choices(tab, "%TaskBox"), TASK_NAMES.slice(0, 2)),
+				_expect("T22 (finished): entries", _entries(tab).size(), 2),
 				_expect("T22 (finished): selected", _selected(tab), [ILLYANA_INDEX, -1]),
 				_expect("T22 (finished): task box text", task_box.text, AUDIT),
 				_expect("T22 (finished): Assign", _press_assign(tab), [["illyana", "audit"]]),
@@ -339,31 +333,16 @@ func test_m9_one_signal_per_press_after_refreshes() -> String:
 		if error == "":
 			error = _expect("M9: signals after press %d" % press, got.size(), press)
 	if error == "":
-		error = _expect("M9: ids sent", got, [["vex", "mining"], ["vex", "mining"], ["vex", "mining"]])
+		error = _expect("M9: ids sent", got, [["vex", "quota"], ["vex", "quota"], ["vex", "quota"]])
 	tab.free()
 	return error
 
 
-## The entries of _paying_game. An empty assigned_line means that quota has none.
-func _paying_entries(assigned_line: String = "") -> Array:
-	var quota := ["Foundry Quota (Logistics)", "0/15 (0.0%)", "Pays: 12 Materials"]
-	if assigned_line != "":
-		quota.append(assigned_line)
-	quota.append("Description: Run the foundries to add Materials to the stockpile")
-	return [
-		quota,
-		["Hydroponics Harvest (Logistics)", "0/15 (0.0%)", "Pays: 12 Biologics",
-			"Description: Bring in the hydroponics crop to add Biologics to the stockpile"],
-		["Test Action: Administrative Audit (Intelligence)", "0/5 (0.0%)",
-			"Description: Development test: completes after exactly five simulation ticks."],
-	]
-
-
 func test_t37_one_two_and_three_workers() -> String:
 	var tab: Control = TAB.instantiate()
-	var game := _paying_game()
+	var game := _new_game()
 	tab.refresh(game)
-	var error := _expect("T37 nobody", _entries(tab), _paying_entries())
+	var error := _expect("T37 nobody", _entries(tab), _new_entries(game))
 	for row: Array in [
 		["illyana", "Assigned to: Courtier Illyana"],
 		["vex", "Assigned to: Courtier Illyana, Administrator Vex"],
@@ -374,7 +353,7 @@ func test_t37_one_two_and_three_workers() -> String:
 		if error == "":
 			error = _first_error([
 				_expect("T37 assign %s" % row[0], accepted, true),
-				_expect("T37 entries after %s" % row[0], _entries(tab), _paying_entries(row[1])),
+				_expect("T37 entries after %s" % row[0], _entries(tab), _new_entries(game, row[1])),
 			])
 	tab.free()
 	return error
@@ -382,22 +361,22 @@ func test_t37_one_two_and_three_workers() -> String:
 
 func test_t37_unknown_id_on_a_paying_task() -> String:
 	var tab: Control = TAB.instantiate()
-	var game := _paying_game()
+	var game := _new_game()
 	game.tasks[0].assigned_subordinates = ["ghost"]
 	tab.refresh(game)
-	var error := _expect("T37 unknown id", _entries(tab), _paying_entries("Assigned to: ghost"))
+	var error := _expect("T37 unknown id", _entries(tab), _new_entries(game, "Assigned to: ghost"))
 	game.tasks[0].assigned_subordinates = ["vex", "ghost"]
 	tab.refresh(game)
 	if error == "":
 		error = _expect("T37 known and unknown id", _entries(tab),
-			_paying_entries("Assigned to: Administrator Vex, ghost"))
+			_new_entries(game, "Assigned to: Administrator Vex, ghost"))
 	tab.free()
 	return error
 
 
 func test_m8_a_paying_task_that_has_just_paid() -> String:
 	var tab: Control = TAB.instantiate()
-	var game := _paying_game()
+	var game := _new_game()
 	game.tasks[0].progress = 14
 	game.assign_subordinate_to_task("vex", "quota")
 	tab.refresh(game)
@@ -409,7 +388,7 @@ func test_m8_a_paying_task_that_has_just_paid() -> String:
 		error = _first_error([
 			_expect("M8 it has paid",
 				game.events_log.has("Day 2: Task 'Foundry Quota' completed! +12 Materials."), true),
-			_expect("M8 after the payout", _entries(tab), _paying_entries()),
+			_expect("M8 after the payout", _entries(tab), _new_entries(game)),
 		])
 	tab.free()
 	return error
@@ -420,7 +399,7 @@ func test_edge_unknown_subordinate_id() -> String:
 	var game := _new_game()
 	game.tasks[0].assigned_subordinates = ["ghost"]
 	tab.refresh(game)
-	var error := _expect("Edge case, unknown id", _entries(tab)[0][2], "Assigned to: ghost")
+	var error := _expect("Edge case, unknown id", _entries(tab)[0][3], "Assigned to: ghost")
 	tab.free()
 	return error
 
@@ -472,7 +451,7 @@ func test_m8_m9_fixed_texts_and_layout() -> String:
 func test_m1_the_game_is_only_read() -> String:
 	var tab: Control = TAB.instantiate()
 	var game := _new_game()
-	game.assign_subordinate_to_task("vex", "mining")
+	game.assign_subordinate_to_task("vex", "quota")
 	var before := _snapshot(game)
 	tab.refresh(game)
 	var error := _expect("M1: after refresh", _snapshot(game), before)
