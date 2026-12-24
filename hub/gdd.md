@@ -43,6 +43,12 @@ The prototype is not a complete or balanced game. Current values and random even
 5. **Testable simulation.** Core rules should eventually be testable without launching the GUI.
 6. **Explicit uncertainty.** Separate established behavior from proposed ideas and unresolved design choices.
 
+## Deepening complexity
+
+The game is built on complexity that deepens and is not all available to the
+player at the start. A new game is simple. Systems, tasks and factions appear as
+play calls for them.
+
 ## Long-term ideas — not current implementation commitments
 
 The broader concept includes population contentment, food production and distribution, upkeep, production chains, security threats, orthodoxy and heresy, Imperial Senate politics, budget and tithe pressures, hidden systems, and a possible hidden AGI/narrative revelation. These belong to later milestones and should not be implemented ahead of the roadmap.
@@ -70,7 +76,7 @@ item is approved, in Stage B.
 - **Raids come in several forms:** bandits and gangs inside the city; bandits and gangs outside it; Xeno incursions; aggression from noble houses and other high-born rivals; and more serious operatives such as spies and saboteurs.
 - **Riots should hurt according to who riots and where it happens.** Bigger riots hurt more, and so do sustained ones.
 
-### Intelligence and diplomacy (direction for Stage D)
+### Intelligence and diplomacy (direction; Stage D builds the first part)
 
 - Intelligence can reveal pretty much any event in advance, a threat or otherwise.
 - Diplomacy is possible with any group in the game: the workers, the soldiers, the church and the nobles. Each rewards in its own way, and the reward may be only information.

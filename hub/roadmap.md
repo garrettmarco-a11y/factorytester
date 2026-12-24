@@ -148,15 +148,42 @@ Finished on 2026-12-24: every acceptance line has merged work. Measured over 200
 games: threats ignored, median last day 40.5; threats answered, median 98 with
 76.9% averted.
 
-## Stage D: intelligence and diplomacy
+## Stage D: favours and informants (current)
 
-**Goal:** Intelligence matters. To be designed with the owner before it opens.
-The direction so far:
+**Goal:** Intelligence matters. Informants give earlier warning of threats, and
+favours from two factions can be banked and called in. The new tasks appear as
+the game goes on, not on Day 1. The rules are under "Stage D" in
+`hub/decisions.md`.
 
-- Intelligence can reveal any event in advance, a threat or otherwise, so it lengthens the warning Stage C gives.
-- Diplomacy with any group in the game: the workers, the soldiers, the church and the nobles. Each group gives its own kind of reward, which may be only information.
+Order of work:
 
-Entry: Stage C finished, and the owner has opened the stage.
+1. **Specs first.** A new `favours.md` (unlocking, informants, the two factions,
+   earning and calling in); revise `tasks.md`, `threats.md`,
+   `imperial-tribute.md`, `daily-tick.md` (including the balance check) and
+   `main-screen.md`.
+2. **Simulation.** Unlocks, the informant network, favours and their effects, and
+   the new numbers in `scripts/sim/balance.gd`.
+3. **Interface.** New tasks appearing with a log line, informants and banked
+   favours on the status panel, and buttons to call favours in.
+
+Acceptance:
+
+- A new game shows only the Stage C tasks. `Informant Network` appears when the first threat forms; `Court the Garrison` when the first threat is over, averted or not; `Court the Noble Houses` when the first tribute is paid. Each arrival writes a log line.
+- All three are Intelligence tasks that repeat and may be shared by several subordinates.
+- Finishing `Informant Network` (10 progress) makes informants active for 15 days, counted from that day even if they were already active. A threat that forms while they are active is announced with 3 more days before it strikes: 6 for a small threat, 7 for a large one. The status panel shows whether informants are active and for how many days.
+- Finishing `Court the Garrison` (15 progress) banks one soldiers' favour. Finishing `Court the Noble Houses` banks one nobles' favour; it needs 20 progress the first time and 10 more each time after. At most 2 favours of each faction can be banked, and a faction's task cannot be assigned while its bank is full.
+- A soldiers' favour can be called in only while a threat exists. It adds 12 progress to the response task at once, and if that finishes the task the threat is averted or the riot put down at once.
+- A nobles' favour can be called in in two ways. Delay: the tribute falls due 5 days later; at most once for each tribute. Hold: the next tribute paid does not make the amount grow; at most one hold can be waiting.
+- The status panel shows the banked favours of each faction once its task has appeared, and a button for each way of calling one in, enabled only when it can be used. Calling one in writes a log line.
+- Every number above is a named constant in `scripts/sim/balance.gd`.
+- Over 200 games with fixed seeds, a test shows, against Stage C's "threats answered" policy as the baseline: adding "the third Logistics subordinate works `Informant Network` whenever informants have fewer than 3 days left, at least 6 days of food remain and they are not answering a threat" averts at least 85% of threats; and adding instead "that subordinate works `Court the Noble Houses` under the same conditions while fewer than 2 favours are banked, and a favour is called in to hold the demand whenever none is waiting" gives a median last day at least 30 days later than the baseline.
+- Every test still passes. Tests and recorded tables that depend on rules this stage changes are updated in the order that changes the rule.
+
+Out of scope for Stage D: the workers and the church, relations that go wrong,
+standing levels, warning of events other than threats, more than one threat at a
+time, and any reward for a subordinate.
+
+Entry: Stage C finished.
 
 ## Later stages, in no fixed order
 
@@ -164,6 +191,8 @@ Entry: Stage C finished, and the owner has opened the stage.
 - **More kinds of raid:** Xeno incursions, aggression from noble houses and other high-born rivals, spies and saboteurs.
 - **Riots that depend on who riots and where.**
 - **Prevention:** patrols that lower the odds of a threat forming.
+- **The other factions:** diplomacy with the workers and the church, each with its own favour. Neglected or offended factions causing trouble, which connects to riots that depend on who riots.
+- **Intelligence revealing events other than threats,** once there are events worth preparing for.
 - **Task rewards beyond payouts:** experience for subordinates, unlocks, improvements. Need fulfilment.
 - **Interconnected pressures:** population contentment and a changing population.
 - **Institutions and ideology:** orthodoxy and heresy; Imperial Senate politics; more nuanced tribute and budget pressures.
