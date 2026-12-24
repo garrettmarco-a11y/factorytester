@@ -9,7 +9,9 @@ const T11_ROWS := [
 	[1, 7, 30, "Day 1", "Imperial Tribute Due: 7 days (30 Materials)"],
 	[4, 4, 30, "Day 4", "Imperial Tribute Due: 4 days (30 Materials)"],
 	[5, 3, 30, "Day 5", "[!] Imperial Tribute Due: 3 days (30 Materials)"],
-	[7, 1, 30, "Day 7", "[!] Imperial Tribute Due: 1 days (30 Materials)"],
+	[6, 2, 30, "Day 6", "[!] Imperial Tribute Due: 2 days (30 Materials)"],
+	[7, 1, 30, "Day 7", "[!] Imperial Tribute Due: 1 day (30 Materials)"],
+	[8, 0, 30, "Day 8", "[!] Imperial Tribute Due: 0 days (30 Materials)"],
 	[8, 30, 45, "Day 8", "Imperial Tribute Due: 30 days (45 Materials)"],
 ]
 
@@ -56,7 +58,7 @@ func test_t11_one_panel_through_all_rows() -> String:
 		_set_row(game, row)
 		panel.refresh(game)
 		if error == "":
-			error = _check_texts(panel, "T11 (day %d)" % row[0], row[3], row[4])
+			error = _check_texts(panel, "T11 (day %d, %d days left)" % [row[0], row[1]], row[3], row[4])
 	panel.free()
 	return error
 
@@ -91,6 +93,6 @@ func test_t11_refresh_changes_nothing() -> String:
 		if error == "" and got != row.slice(0, 3):
 			error = "T11/M2: refresh changed day, days or amount from %s to %s" % [row.slice(0, 3), got]
 		if error == "" and game.rng.state != rng_state:
-			error = "T11/M2 (day %d): refresh changed rng.state" % row[0]
+			error = "T11/M2 (day %d, %d days left): refresh changed rng.state" % [row[0], row[1]]
 	panel.free()
 	return error
