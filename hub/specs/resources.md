@@ -1,15 +1,26 @@
-# Resources and daily generation
+# Resources, population and food
 
 The hive has three stockpiles: Materials, Biologics and Minerals. Each is a
-whole number that starts at a fixed amount and grows a little every day.
+whole number that starts at a fixed amount and grows a little every day. The
+city's population eats Biologics every day. Three hungry days in a row end the
+game.
 
-Source: `ResourceType`, `Resources` and the resource generation lines of
-`GameState.advance_tick` in `reference/grimdark_system_admin.py`. Each rule names
-the function or class it was read from.
+Sources:
+
+- **R1 to R6** were read from `ResourceType`, `Resources` and the resource
+  generation lines of `GameState.advance_tick` in
+  `reference/grimdark_system_admin.py`. Each names the function or class.
+- **R7 to R12** are new in Stage B and are not in `reference/`. Each cites the
+  entry under "Stage B" in `hub/decisions.md` that decides it. The Godot game is
+  now the authority on its own behaviour, and `reference/` is only a record.
+
+This spec also holds the table of all the Stage B balance numbers (R7).
 
 Related specs:
 
-- `daily-tick.md`: when in the day generation happens.
+- `daily-tick.md`: when in the day generation and the meal happen, and how a
+  famine ends the game.
+- `tasks.md`: tasks that pay Materials or Biologics.
 - `imperial-tribute.md`: paying Materials as tribute.
 - `random-events.md`: events that add or remove resources.
 - `main-screen.md`: screen layout and exact wording.
@@ -23,6 +34,16 @@ Related specs:
   announced: the numbers change, but the events log gets no line about it.
   (`GDSAGui._advance_tick`, `GameState.advance_tick`)
 - The player has no control that adds or spends resources directly.
+- Each day the city eats 4 Biologics, after that day's income. A full meal is
+  not announced. (`hub/decisions.md`, "The population eats")
+- On a day when there is too little, everything left is eaten and the log says,
+  for example, `Day 14: The city went hungry. It needed 4 Biologics and had 3.`
+  (`hub/decisions.md`, "Famine")
+- On the third hungry day in a row the log also says, for example,
+  `Day 16: FAMINE: The city has starved.`, and the game is over.
+  (`hub/decisions.md`, "Famine")
+- `main-screen.md` says where the population is shown and what the game-over
+  message says.
 
 ## Class shape
 
@@ -36,9 +57,27 @@ Related specs:
 | `Resources.add` | `add(type: int, amount: int) -> void` |
 | `Resources.subtract` | `subtract(type: int, amount: int) -> bool` |
 | Three lines in `GameState.advance_tick` | `generate_daily(rng: RandomNumberGenerator) -> void` |
+| None: new in Stage B | `take_up_to(type: int, amount: int) -> int` |
 
 `type` is a `ResourceType` value. The prototype has no separate function for
 daily generation; giving it one is a porting choice that changes no behaviour.
+
+Two classes are new in Stage B:
+
+- `Balance` lives in `scripts/sim/balance.gd` and holds only the constants in R7.
+- `Population` extends `RefCounted` and lives in `scripts/sim/population.gd`.
+  `GameState.population` holds the game's one `Population`.
+
+| Member of `Population` | Meaning |
+|---|---|
+| `size: int` | How many people live in the city |
+| `hungry_days: int` | How many hungry days in a row, up to and including the last meal |
+| `starved: bool` | Whether the city has starved, which ends the game |
+| `food_needed() -> int` | The Biologics one full meal takes (R9) |
+| `eat(stockpile: ResourceStockpile, day: int) -> Array[String]` | One day's meal (R10 to R12). Returns the lines for the events log, in order |
+
+`eat` does not write to the log itself; `GameState` appends the lines it returns.
+`day` is used only in those lines.
 
 ## Rules
 
@@ -84,13 +123,94 @@ its stockpile. (`GameState.advance_tick`)
   still uses its draw.
 - Within a range, every value is equally likely.
 - It happens once per day.
+- Stage B changes neither the starting amounts in R1 nor these ranges. They stay
+  in `ResourceStockpile` and are not part of `Balance`.
 
 ### R5. Generation is silent
 Daily generation writes no line to the events log. (`GameState.advance_tick`)
 
-### R6. Adding and subtracting use no random draws
-Only `generate_daily` uses the generator.
-(`Resources.add`, `Resources.subtract`)
+### R6. Only generation uses random draws
+Only `generate_daily` uses the generator. (`Resources.add`, `Resources.subtract`)
+The Stage B additions, `take_up_to`, `food_needed` and `eat`, make no draws, so
+the meal does not shift the draws of any day it does not end.
+
+### R7. The balance numbers
+`Balance` is the one home of the Stage B numbers. It holds exactly these eleven
+constants. (`hub/decisions.md`, "Balance numbers live in one script")
+
+| Constant | Value | Meaning | Rule in |
+|---|---|---|---|
+| `QUOTA_PROGRESS` | 15 | Progress needed to finish `Foundry Quota` | `tasks.md` |
+| `QUOTA_PAYOUT` | 12 | Materials paid each time `Foundry Quota` is finished | `tasks.md` |
+| `HARVEST_PROGRESS` | 15 | Progress needed to finish `Hydroponics Harvest` | `tasks.md` |
+| `HARVEST_PAYOUT` | 12 | Biologics paid each time `Hydroponics Harvest` is finished | `tasks.md` |
+| `POPULATION` | 4000 | People in the city in a new game | R8 |
+| `BIOLOGICS_PER_THOUSAND` | 1 | Biologics eaten each day by each 1,000 people | R9 |
+| `HUNGRY_DAYS_LIMIT` | 3 | Hungry days in a row that end the game | R12 |
+| `FIRST_TRIBUTE_DAYS` | 7 | Days until the first tribute is due in a new game, so it is handled on Day 8 | `imperial-tribute.md` |
+| `FIRST_TRIBUTE_AMOUNT` | 30 | Materials due at the first tribute | `imperial-tribute.md` |
+| `TRIBUTE_INTERVAL` | 10 | Days from a paid tribute to the next one | `imperial-tribute.md` |
+| `TRIBUTE_GROWTH` | 10 | Materials added to the amount due after each paid tribute | `imperial-tribute.md` |
+
+No other script in `scripts/` repeats one of these numbers, in code or in a
+comment. It uses the constant instead. The same digits with another meaning are
+fine, such as the 3 in a random event's range.
+
+### R8. The population
+A new `Population` has `size` equal to `Balance.POPULATION`, `hungry_days` 0 and
+`starved` `false`. Nothing in this stage changes `size`.
+(`hub/decisions.md`, "The population eats")
+
+### R9. The food needed
+`food_needed()` is `size / 1000`, times `Balance.BIOLOGICS_PER_THOUSAND`. With
+4,000 people that is 4. It changes nothing.
+(`hub/decisions.md`, "The population eats")
+
+The 1000 is the unit named in the constant, not a balance number, so it may be
+written in `population.gd`.
+
+### R10. Taking what there is
+`take_up_to(type, amount)` takes from one stockpile and returns how much it took.
+It serves the rule that on a hungry day "the rest is eaten".
+(`hub/decisions.md`, "Famine")
+
+- **Stock is at least `amount`:** it takes `amount`.
+- **Stock is less than `amount`:** it takes the whole stock and leaves 0.
+
+The other two stockpiles do not change. `subtract` (R3) is not changed: it still
+refuses a loss larger than the stock, so random events work as before.
+
+### R11. The daily meal
+`eat(stockpile, day)` is called once per day, after that day's income and before
+tribute. (`hub/decisions.md`, "The population eats" and "Famine") It takes up to
+`food_needed()` Biologics with `take_up_to`.
+
+- **It got all it needed:** `hungry_days` becomes 0, and it returns no lines.
+  Holding exactly the amount needed is enough.
+- **It got less:** this is a hungry day. All that was left is gone, `hungry_days`
+  goes up by 1, and it returns this line:
+
+```
+Day <day>: The city went hungry. It needed <needed> Biologics and had <eaten>.
+```
+
+`<needed>` is `food_needed()`. `<eaten>` is what was taken, which can be 0.
+Materials and Minerals never change.
+
+### R12. Famine
+If a hungry day brings `hungry_days` to `Balance.HUNGRY_DAYS_LIMIT`, `starved`
+becomes `true`, and `eat` returns a second line after the one in R11:
+
+```
+Day <day>: FAMINE: The city has starved.
+```
+
+- Only hungry days in a row count, because a full meal sets the count to 0.
+- Nothing sets `starved` back to `false`.
+- `starved` ends the game at once: that day has no tribute and no random event.
+  `daily-tick.md` owns this, and `GameState.game_over_cause()`.
+
+(`hub/decisions.md`, "Famine")
 
 ## Edge cases
 
@@ -107,14 +227,33 @@ Only `generate_daily` uses the generator.
 - **Unknown type.** `add` does nothing. `subtract` does nothing and returns
   `false`, even for an amount of 0. (`Resources.add`, `Resources.subtract`)
 
+- **Exactly enough food.** With 3 Biologics before the day and an income of 1,
+  the city has the 4 it needs. The day is not a hungry day and leaves 0.
+- **A payout on the same day feeds the city.** Tasks are worked before the meal.
+  (`hub/decisions.md`, "The population eats"; `daily-tick.md`)
+- **Food riots come after the meal.** They can leave too little for the next day,
+  never for the same day. (`daily-tick.md`)
+- **`take_up_to` outside normal play.** With an amount of 0 or less, a stock of 0
+  or less, or an unknown type, it changes nothing and returns 0. So a meal from a
+  stock below 0 is a hungry day with `had 0`, and the stock stays as it is.
+- **A meal after the city has starved.** This cannot happen in the game, because
+  it is over. If `eat` is called directly it follows the same rules and `starved`
+  stays `true`: a full meal sets the count to 0, and a hungry day at or above the
+  limit returns both lines again.
+
 ## How to test
 
-Tests go in `tests/test_resource_stockpile.gd` and need no scene. "Seed N" means
+T1 to T12 go in `tests/test_resource_stockpile.gd`, and T13 to T18 in
+`tests/test_population.gd`, which is new. None needs a scene. "Seed N" means
 a new `RandomNumberGenerator` with `seed = N`. Amounts are written as
 (Materials, Biologics, Minerals), and each case starts from a new stockpile
 unless it says otherwise.
 
-Seeded values were produced with Godot 4.8 stable. Python gives different
+Expected values are for the constants in R7. If the owner tunes one, the tests
+that depend on it change with it.
+
+Seeded values were produced with Godot 4.8 stable; those that include the meal
+came from a throwaway copy of the simulation with these rules. Python gives different
 numbers for the same seed, so compare the two versions by draws, never by seed.
 
 **T1 (R1).** `ResourceType` has exactly `MATERIALS` 0, `BIOLOGICS` 1 and
@@ -167,12 +306,13 @@ that order. The three increases match the three draws, and the two generators'
 stockpile with the same generator. The result is (72, 47, 27).
 
 **T8 (R5).** Construct a `GameState` with a generator and add no tasks. Set that
-generator's `seed` to 1, then advance one day. The stockpile is (51, 31, 21) and
-the events log is empty. No tribute is due that day, and with this seed no
-random event happens.
+generator's `seed` to 1, then advance one day. The stockpile is (51, 27, 21): the
+income is 1, 1 and 1, and the meal takes 4 Biologics. The events log is empty. No
+tribute is due that day, and with this seed no random event happens.
 
 **T9 (R6).** With seed 1, note `rng.state`, then add 7 Materials, subtract 20
-Materials and subtract 100 Minerals. `rng.state` is unchanged. If the methods
+Materials, subtract 100 Minerals and take up to 100 Biologics. `rng.state` is
+unchanged. If the methods
 take no generator, as under "Class shape", this holds by reading the code.
 
 **T10 (edge cases).**
@@ -189,6 +329,120 @@ take no generator, as under "Class shape", this holds by reading the code.
 | (50, 30, 20) | add 5 of type 99 | nothing | (50, 30, 20) |
 | (50, 30, 20) | subtract 0 of type 99 | `false` | (50, 30, 20) |
 
+**T11 (R10).** Take up to:
+
+| Start | Type | Amount | Case | Returns | Result |
+|---|---|---|---|---|---|
+| (50, 30, 20) | Materials | 20 | less than the stock | 20 | (30, 30, 20) |
+| (50, 30, 20) | Materials | 50 | exactly the stock | 50 | (0, 30, 20) |
+| (50, 30, 20) | Materials | 51 | one more than the stock | 50 | (0, 30, 20) |
+| (50, 30, 20) | Materials | 0 | nothing asked | 0 | (50, 30, 20) |
+| (50, 30, 20) | Biologics | 29 | less than the stock | 29 | (50, 1, 20) |
+| (50, 30, 20) | Biologics | 30 | exactly the stock | 30 | (50, 0, 20) |
+| (50, 30, 20) | Biologics | 31 | one more than the stock | 30 | (50, 0, 20) |
+| (50, 30, 20) | Minerals | 19 | less than the stock | 19 | (50, 30, 1) |
+| (50, 30, 20) | Minerals | 20 | exactly the stock | 20 | (50, 30, 0) |
+| (50, 30, 20) | Minerals | 21 | one more than the stock | 20 | (50, 30, 0) |
+
+**T12 (`take_up_to`, edge cases).**
+
+| Start | Type | Amount | Returns | Result |
+|---|---|---|---|---|
+| (0, 30, 20) | Materials | 5 | 0 | (0, 30, 20) |
+| (0, 30, 20) | Materials | 0 | 0 | (0, 30, 20) |
+| (-10, 30, 20) | Materials | 5 | 0 | (-10, 30, 20) |
+| (50, 30, 20) | Materials | -5 | 0 | (50, 30, 20) |
+| (50, 30, 20) | 99 | 5 | 0 | (50, 30, 20) |
+
+**T13 (R8, R9). A new population.** `size` is 4000, `hungry_days` is 0, `starved`
+is `false` and `food_needed()` is 4. The same holds for `population` in a new
+`GameState`.
+
+**T14 (R11). One meal.** For each row, use a new `Population` and a stockpile of
+(50, *start*, 20). Call `eat(stockpile, 5)` once. `starved` is `false` and `size`
+is 4000 in every row.
+
+| Start | Result | `hungry_days` | Lines returned |
+|---|---|---|---|
+| 5 | (50, 1, 20) | 0 | none |
+| 4 | (50, 0, 20) | 0 | none |
+| 3 | (50, 0, 20) | 1 | `Day 5: The city went hungry. It needed 4 Biologics and had 3.` |
+| 0 | (50, 0, 20) | 1 | `Day 5: The city went hungry. It needed 4 Biologics and had 0.` |
+| -2 | (50, -2, 20) | 1 | `Day 5: The city went hungry. It needed 4 Biologics and had 0.` |
+
+For T15 to T17, use one `Population` for the whole sequence. Set the Biologics to
+the number given before each meal. The first meal is on day 2, the next on day 3,
+and so on. "Hungry, had N" is the line in R11 with that day, 4 needed and N eaten.
+
+**T15 (R11). A full meal clears the count.**
+
+| Biologics before each meal | `hungry_days` after each | `starved` at the end | Lines returned, by meal |
+|---|---|---|---|
+| 3, 4 | 1, 0 | `false` | hungry, had 3; none |
+| 3, 0, 4 | 1, 2, 0 | `false` | hungry, had 3; hungry, had 0; none |
+
+**T16 (R12). Three in a row.** The last two rows are the edge case "A meal after
+the city has starved".
+
+| Day | Biologics before | After | `hungry_days` | `starved` | Lines returned |
+|---|---|---|---|---|---|
+| 2 | 3 | 0 | 1 | `false` | `Day 2: The city went hungry. It needed 4 Biologics and had 3.` |
+| 3 | 0 | 0 | 2 | `false` | `Day 3: The city went hungry. It needed 4 Biologics and had 0.` |
+| 4 | 0 | 0 | 3 | `true` | `Day 4: The city went hungry. It needed 4 Biologics and had 0.`, then `Day 4: FAMINE: The city has starved.` |
+| 5 | 0 | 0 | 4 | `true` | `Day 5: The city went hungry. It needed 4 Biologics and had 0.`, then `Day 5: FAMINE: The city has starved.` |
+| 6 | 4 | 0 | 0 | `true` | none |
+
+**T17 (R12). Not in a row.** Set the Biologics to 0, 0, 4, 0, 0, 5, 0, 0 in turn.
+`hungry_days` is 1, 2, 0, 1, 2, 0, 1, 2. That is six hungry days, but `starved` is
+`false` after every meal and no line contains `FAMINE`. The meal from 5 leaves 1.
+
+**T18 (R11, R12, seeded). Whole days.** Construct a `GameState` with a generator,
+empty its `tasks` and set Biologics to 0. Set that generator's `seed` to 1, then
+advance three days. No tribute falls due and no random event happens.
+
+| Day | Income | Result | `hungry_days` | `game_over_cause()` |
+|---|---|---|---|---|
+| 2 | 1, 1, 1 | (51, 0, 21) | 1 | `NONE` |
+| 3 | 3, 2, 2 | (54, 0, 23) | 2 | `NONE` |
+| 4 | 2, 1, 2 | (56, 0, 25) | 3 | `FAMINE` |
+
+The log is exactly:
+
+```
+Day 2: The city went hungry. It needed 4 Biologics and had 1.
+Day 3: The city went hungry. It needed 4 Biologics and had 2.
+Day 4: The city went hungry. It needed 4 Biologics and had 1.
+Day 4: FAMINE: The city has starved.
+```
+
+The food eaten is that day's income, so a meal before income fails this test.
+
+**T19 (R6, R7), by reading the code.** The verifier checks that:
+
+- `balance.gd` holds the eleven constants in R7 with those values, and nothing
+  else.
+- No other script in `scripts/` states one of those numbers with that meaning, as
+  a literal, a default value, a second constant or in a comment. Search for each
+  value and for each use of `Balance.`.
+- `take_up_to`, `food_needed` and `eat` take no generator and use no random
+  function.
+
+Tests may write the numbers out, as the expected values above do.
+
+### Existing tests that must change
+
+The meal breaks these 15 methods. The list came from running every existing test
+against a throwaway copy of the game with only the rules in this spec added. The
+other Stage B rules break more tests; their own specs list those.
+
+| File | Methods | New values in |
+|---|---|---|
+| `tests/test_resource_stockpile.gd` | `test_t8_one_day` | T8 above |
+| `tests/test_random_events.gd` | `test_t7_inside_a_day` | `random-events.md`, T7 |
+| `tests/test_daily_tick.gd` | `test_t3_step_order`, `test_t8_same_seed_same_result`, `test_t9_log_is_never_trimmed`, `test_t11_parity_scenario_a`, `test_t12_parity_scenario_b`, `test_t13_parity_scenario_c`, `test_t14_failing_tick`, `test_t15_nothing_changes_after_a_miss` | `daily-tick.md` |
+| `tests/test_imperial_tribute.gd` | `test_t8_always_paid`, `test_t10_missing_a_later_tribute`, `test_t13_once_per_tribute` | `imperial-tribute.md` |
+| `tests/test_main_screen.gd` | `test_t28_walkthrough`, `test_t32_game_over` | `main-screen.md` |
+
 ## Open questions
 
 Each has a default, so none of them blocks the builder.
@@ -201,3 +455,14 @@ Each has a default, so none of them blocks the builder.
    Default: keep that.
 4. **Should the player be told what was generated?** The prototype shows only
    the new totals. Default: keep that.
+5. **The wording of the two log lines.** The owner asked for a line on a hungry
+   day but gave no words, and did not ask for a second line for the famine.
+   Default: the lines in R11 and R12 as written.
+6. **How is the rest eaten?** The owner decided that it is, not how. Default: a
+   new method, `take_up_to`, which takes what there is. `subtract` still refuses
+   a loss larger than the stock.
+7. **What does a part of 1,000 people eat?** The size is always 4,000 in this
+   stage, so this cannot come up. Default: nothing; `size / 1000` is whole-number
+   division.
+8. **What does `take_up_to` do with a negative amount?** Normal play never passes
+   one. Default: take nothing and return 0.

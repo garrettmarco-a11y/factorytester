@@ -202,17 +202,19 @@ new stockpile each time. Exactly 97 calls return an event:
 
 **T7 (R1, R3). Inside a day.** Construct a `GameState` with a generator and add
 no tasks. Set that generator's `seed`, then advance one day. The results include
-that day's generation (`resources.md`) and rely on the order in `daily-tick.md`.
-No tribute is due.
+that day's generation and the city's meal of 4 Biologics (`resources.md`), and
+rely on the order in `daily-tick.md`. No tribute is due. The meal is new in Stage B
+(`hub/decisions.md`, "The population eats"), so the Biologics recorded in
+`test_t7_inside_a_day` in `tests/test_random_events.gd` change to these.
 
 | Seed | Generation | Event | Result | Log |
 |---|---|---|---|---|
-| 1 | 1, 1, 1 | none | (51, 31, 21) | empty |
-| 24 | 1, 2, 1 | `asteroid_mining`, 7 | (51, 32, 28) | `Day 2: Asteroid mining yields extra minerals!` |
-| 4 | 1, 2, 0 | `food_riots`, 6 | (51, 26, 20) | `Day 2: Food riots in the lower sectors - biologics consumed.` |
-| 26 | 2, 1, 1 | `equipment_malfunction`, 4 | (48, 31, 21) | `Day 2: Equipment malfunction - materials needed for repairs.` |
-| 2 | 2, 2, 0 | `merchant_convoy` | (52, 32, 20) | `Day 2: Merchant convoy arrives with trade opportunities.` |
-| 8 | 3, 2, 2 | `heretic_cell` | (53, 32, 22) | `Day 2: Heretic cell discovered in the manufacturing district.` |
+| 1 | 1, 1, 1 | none | (51, 27, 21) | empty |
+| 24 | 1, 2, 1 | `asteroid_mining`, 7 | (51, 28, 28) | `Day 2: Asteroid mining yields extra minerals!` |
+| 4 | 1, 2, 0 | `food_riots`, 6 | (51, 22, 20) | `Day 2: Food riots in the lower sectors - biologics consumed.` |
+| 26 | 2, 1, 1 | `equipment_malfunction`, 4 | (48, 27, 21) | `Day 2: Equipment malfunction - materials needed for repairs.` |
+| 2 | 2, 2, 0 | `merchant_convoy` | (52, 28, 20) | `Day 2: Merchant convoy arrives with trade opportunities.` |
+| 8 | 3, 2, 2 | `heretic_cell` | (53, 28, 22) | `Day 2: Heretic cell discovered in the manufacturing district.` |
 
 ## Open questions
 
