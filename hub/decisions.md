@@ -59,6 +59,20 @@ Decided by the owner on 2026-12-24.
 - **The food riots and equipment malfunction random events are retired.** Threats replace them. The asteroid find, the merchant convoy and the heretic cell stay.
 - **The numbers** (chances, warning days, progress needed, losses, injury days) are in `hub/roadmap.md` under Stage C and live in `scripts/sim/balance.gd`. They came from simulation: ignoring every threat ends in famine about Day 40; sending the best Security subordinate lasts about as long as Stage B does.
 
+## Stage D
+
+Decided by the owner on 2026-12-24.
+
+- **Complexity deepens as the game goes on.** Systems are not all available at the start; new tasks appear when something in the game calls for them.
+- **Favours, not standing.** Good relations with a faction are banked as favours and called in at a moment the player chooses. Standing levels may come later.
+- **Two factions to start:** the soldiers (the garrison) and the nobles. The workers and the church come later.
+- **Diplomacy uses Intelligence dice.**
+- **Informants give earlier warning of threats.** Intelligence is meant to reveal any event in advance; threats are the only events worth preparing for so far.
+- **The soldiers' favour** sends the garrison against the current threat.
+- **The nobles' favour has two uses:** delay a tribute, or hold the next demand at the same amount. The delay is limited to once per tribute and each nobles' favour costs more than the last, because an unlimited delay let simulated games run on without end.
+- **Relations cannot go wrong yet.** They will later, and favours are built with that in mind.
+- **The numbers** are in `hub/roadmap.md` under Stage D and live in `scripts/sim/balance.gd`. In simulation, informants and the garrison raise the share of threats averted from about 79% to over 90% without lengthening the game; holding the tribute with nobles' favours lengthens the median game from about Day 108 to about Day 168.
+
 ## Not yet decided
 
 - The long-term food and resource economy, including production and consumption rates.
