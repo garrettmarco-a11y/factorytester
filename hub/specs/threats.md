@@ -1,18 +1,22 @@
 # Threats
 
 Raids and riots form, are announced with a countdown, and strike unless the
-player's subordinates finish a Security task in time. A raid strikes once and
-leaves. A riot breaks out and does harm every day until it is put down.
+player's subordinates, or a favour from the garrison, finish a Security task in time. A
+raid strikes once and leaves. A riot breaks out and does harm every day until it is put
+down. Informants give 3 more days of warning.
 
 **Authority.** These are new rules, not ports; nothing here comes from
 `reference/`. "Decisions" below means "Stage C" in `hub/decisions.md`, followed by
 the entry's name. "Roadmap" means the acceptance lines under "Stage C" in
-`hub/roadmap.md`, followed by the line's first words. A rule marked "default" is
-this stage's working choice and is listed under "Open questions".
+`hub/roadmap.md`, followed by the line's first words. "Stage D Decisions" and "Stage D
+Roadmap" mean the same two places under "Stage D". A rule marked "default" is a working
+choice and is listed under "Open questions".
 
 This spec owns when threats form, count down, strike and end, what they do, their
 log lines, and the twenty Stage C constants. Related specs:
 
+- `favours.md`: the informants, the tasks that arrive because of a threat, calling in the
+  garrison, the log lines of all of these, and the nine Stage D constants.
 - `daily-tick.md`: where the threat step falls in the day, and the 200-game check.
 - `tasks.md`: assigning to the response task, working it, and the work freeze as
   task work sees it.
@@ -26,15 +30,24 @@ log lines, and the twenty Stage C constants. Related specs:
 - Some days a log line announces a threat: its kind, its size, and the days until it
   strikes. A new Security task appears at the end of the task list. (Decisions,
   "Threats count down")
+- While informants are active, a new threat is announced 3 days earlier: 6 days before it
+  strikes if it is small, 7 if it is large. (Stage D Decisions, "Informants give earlier
+  warning of threats")
 - The player can put any number of subordinates on that task, including ones who are
   busy elsewhere. (Decisions, "Several subordinates may share a response task")
 - If the task is finished in time, the threat is gone and everyone on it is free.
   There is no other reward. (Decisions, "Averting a threat is its own reward")
+- A soldiers' favour can be called in between days. The garrison adds 12 progress to the
+  task, and if that finishes it the threat is over at once. (Stage D Decisions, "The
+  soldiers' favour")
 - If not, a raid takes Biologics or Materials once and is gone, along with its task.
   (Decisions, "Raids strike once and leave")
 - A riot instead breaks out. Each day it destroys food, freezes paying work for the
   next day, or injures a subordinate, until its task is finished. (Decisions, "Riots
   last until put down")
+- The first threat to form makes the task `Informant Network` appear. The first threat to be
+  over, however it ended, makes `Court the Garrison` appear. (Stage D Decisions,
+  "Complexity deepens as the game goes on"; Stage D Roadmap, "A new game shows only")
 - There is never more than one threat. (Decisions, "One threat at a time, to start")
 - Threats are more common on hungry days, and are then more often riots. (Decisions,
   "Riots follow hunger")
@@ -50,7 +63,7 @@ log lines, and the twenty Stage C constants. Related specs:
 | `is_large: bool` | `true` for large, `false` for small |
 | `days_left: int` | Days until it strikes. Stays 0 once a riot has broken out |
 | `riot_days: int` | 0 until a riot breaks out, then 1 on that day. Always 0 for a raid |
-| `static form(rng: RandomNumberGenerator, hungry: bool) -> Threat` | The daily check (H2). Returns `null` if nothing forms |
+| `static form(rng: RandomNumberGenerator, hungry: bool, informants_active: bool = false) -> Threat` | The daily check (H2). Returns `null` if nothing forms. The third parameter is new in Stage D |
 
 Other fields this spec uses:
 
@@ -60,14 +73,22 @@ Other fields this spec uses:
 | `GameState.frozen_days: int` | Days of paying work still to be lost. 0 in a new game |
 | `Subordinate.injured_days: int` | Days until they can be assigned again. 0 when uninjured |
 | `SimTask.is_response: bool` | `true` only for the response task |
+| `GameState.informant_days: int` | Informants are active while it is above 0. `favours.md` owns it |
+| `GameState.soldiers_favours: int` | Soldiers' favours banked. `favours.md` owns it |
+| `GameState.has_task(id: String) -> bool` | Whether a task with this id is in `tasks`. `favours.md` owns it |
+| `GameState.can_call_in_garrison() -> bool`, `call_in_garrison() -> bool` | `favours.md`, F6, owns them. H4 and H6 say how a call ends a threat |
 
 `form` writes no log line, adds no task and changes nothing but the generator.
-`GameState` does the rest of the threat step.
+`GameState` does the rest of the threat step. `form` does not read `informant_days`:
+`GameState` passes the answer in.
 
 ## The balance numbers
 
-`Balance` (`scripts/sim/balance.gd`) gains exactly these twenty constants.
-(Decisions, "The numbers"; Roadmap, "Every number above")
+These twenty constants in `Balance` (`scripts/sim/balance.gd`) are the Stage C ones.
+(Decisions, "The numbers"; Roadmap, "Every number above") They are not all that `Balance`
+holds: the eleven Stage B ones are in `resources.md`, R7, and the nine Stage D ones in
+`favours.md`. This spec uses two of those nine, `INFORMANT_WARNING_DAYS` (3) in H2 and
+`GARRISON_RESPONSE` (12) in H4.
 
 | Constant | Value | Meaning |
 |---|---|---|
@@ -77,8 +98,8 @@ Other fields this spec uses:
 | `RIOT_SHARE_HUNGRY` | 0.75 | The same share on a hungry day |
 | `GANG_SHARE` | 0.5 | Share of raids that are gang raids. The rest are bandit raids |
 | `LARGE_SHARE` | 0.3 | Share of threats that are large |
-| `WARNING_DAYS_SMALL` | 3 | `days_left` of a new small threat |
-| `WARNING_DAYS_LARGE` | 4 | `days_left` of a new large threat |
+| `WARNING_DAYS_SMALL` | 3 | `days_left` of a new small threat, without informants |
+| `WARNING_DAYS_LARGE` | 4 | `days_left` of a new large threat, without informants |
 | `RESPONSE_PROGRESS_SMALL` | 12 | Progress needed to stop a small threat |
 | `RESPONSE_PROGRESS_LARGE` | 24 | Progress needed to stop a large threat |
 | `RAID_LOSS_SMALL` | 15 | The most a small raid takes |
@@ -115,12 +136,18 @@ threat at a time, to start")
 - A tick that ends in famine never reaches the step. The threat, its countdown and its
   task stay as they were. A tick on a game that is over does nothing.
 - A tribute missed the same day comes after the step, so the step has been done.
+- Calling in the garrison happens between ticks and is not a threat step.
 
 ### H2. Forming
 
-`GameState` calls `Threat.form(rng, hungry)`, with `hungry` `true` when
-`population.hungry_days` is above 0. That day's meal has already been eaten, so
-"hungry" means today. (Decisions, "Riots follow hunger")
+`GameState` calls `Threat.form(rng, hungry, informants_active)`.
+
+- `hungry` is `true` when `population.hungry_days` is above 0. That day's meal has already
+  been eaten, so "hungry" means today. (Decisions, "Riots follow hunger")
+- `informants_active` is `true` when `informant_days` is above 0 at that moment. It has
+  already gone down by 1 at the start of the day, and task work may have set it again since.
+  So with 1 day left before the tick the informants have run out, and with 2 they are still
+  active. (Stage D Roadmap, "Finishing `Informant Network`"; `favours.md`, F3)
 
 `form` makes these draws, in this order. Every comparison is "below".
 (Roadmap, "At most one threat" and "A new threat is")
@@ -132,13 +159,24 @@ threat at a time, to start")
 3. For a raid only, `randf()` below `GANG_SHARE`: a gang raid. Otherwise a bandit raid.
 4. `randf()` below `LARGE_SHARE`: large. Otherwise small.
 
-`days_left` is `WARNING_DAYS_LARGE` or `WARNING_DAYS_SMALL`, and `riot_days` is 0.
+`days_left` is `WARNING_DAYS_LARGE` or `WARNING_DAYS_SMALL`, plus `INFORMANT_WARNING_DAYS`
+if `informants_active` is `true`. `riot_days` is 0. (Stage D Decisions, "Informants give
+earlier warning of threats"; Stage D Roadmap, "Finishing `Informant Network`")
+
+| `days_left` | Without informants | With informants |
+|---|---|---|
+| Small | 3 | 6 |
+| Large | 4 | 7 |
+
+Informants change nothing else. The draws, the kind and the size are the same either way.
 
 If a threat formed, then in the same step `GameState`:
 
 1. sets `threat`;
 2. logs the forming line (H9);
-3. adds the response task to the end of `tasks`. (Roadmap, "Each threat adds")
+3. adds the response task to the end of `tasks` (Roadmap, "Each threat adds");
+4. adds `Informant Network` after it and logs its arrival line, unless `tasks` already holds
+   that task. (Stage D Roadmap, "A new game shows only"; `favours.md`, F2)
 
 | Field of the response task | Value |
 |---|---|
@@ -154,10 +192,10 @@ assigning to it and working it.
 
 ### H3. The countdown
 
-On the day a threat forms it shows its full 3 or 4 days. Each later threat step takes
-1 off `days_left`. If that leaves it above 0, nothing else happens: no log line and no
-draws. In the step that reaches 0, the threat strikes. (Roadmap, "A threat is
-announced"; Decisions, "Threats count down")
+On the day a threat forms it shows its full 3 or 4 days, or 6 or 7 with informants. Each
+later threat step takes 1 off `days_left`. If that leaves it above 0, nothing else
+happens: no log line and no draws. In the step that reaches 0, the threat strikes.
+(Roadmap, "A threat is announced"; Decisions, "Threats count down")
 
 The strike comes after that day's task work, so the workers get as many days of work
 as the warning says:
@@ -166,18 +204,43 @@ as the warning says:
 |---|---|---|
 | Small | 6, 7, 8 | Day 8 |
 | Large | 6, 7, 8, 9 | Day 9 |
+| Small, with informants | 6, 7, 8, 9, 10, 11 | Day 11 |
+| Large, with informants | 6, 7, 8, 9, 10, 11, 12 | Day 12 |
+
+Only the moment of forming counts. A threat already announced gets no more days when
+informants become active, and loses none when they run out. (Default, open question 8)
 
 ### H4. Averting a threat
 
 If the response task is finished while `riot_days` is 0, the threat is averted.
-(Roadmap, "Each threat adds"; Decisions, "Averting a threat is its own reward")
+(Roadmap, "Each threat adds"; Decisions, "Averting a threat is its own reward") Everyone on
+the task is freed, the completed line and then the averted line are logged (H9), `threat`
+becomes `null`, and the task leaves `tasks`. It is not added to `completed_tasks`. This can
+happen at two moments.
 
-- It happens during task work: `threat` becomes `null`, everyone on the task is freed,
-  the completed line and then the averted line are logged (H9), and the task leaves
-  `tasks` with that day's finished tasks. It is not added to `completed_tasks`.
+**During task work:**
+
+- The task leaves `tasks` with that day's finished tasks.
+- Then, if `tasks` does not hold it yet, `Court the Garrison` is added at the end and its
+  arrival line is logged. All the day's work is done by then, so the line comes after those
+  of tasks further down the list, and before any line of the meal or the threat step.
+  (Stage D Roadmap, "A new game shows only"; the moment is a default, open question 9)
 - Finishing on the strike day itself is in time.
 - That day's threat step finds no threat, so it makes the ordinary forming check. A
   new threat can be announced the same day. (Default, open question 3)
+
+**Between ticks, by calling in the garrison:** (Stage D Decisions, "The soldiers' favour";
+Stage D Roadmap, "A soldiers' favour can be called in")
+
+- The call logs its own line and adds `GARRISON_RESPONSE` to the response task, capped at
+  what it needs. `favours.md`, F6, owns its conditions and its line.
+- If that finishes the task, all of the above happens inside the call, and the task leaves
+  `tasks` at once. The lines carry the current day.
+- If it does not, the threat, its countdown and the workers stay as they are.
+- `Court the Garrison` arrives here too if `tasks` does not hold it, after the averted line.
+  In play it is always there already, because only that task earns the favour.
+- No draws are made. The next forming check is the next day's, by the ordinary rule.
+  (Default, open question 3)
 
 ### H5. A raid strikes
 
@@ -189,6 +252,9 @@ If the response task is finished while `riot_days` is 0, the threat is averted.
 2. The strike line is logged with the amount taken, even if that is 0.
 3. `threat` becomes `null`, the response task is removed from `tasks` with its progress
    lost, and everyone on it is freed. It is not added to `completed_tasks`.
+4. If `tasks` does not hold it yet, `Court the Garrison` is added at the end and its arrival
+   line is logged, straight after the strike line. (Stage D Roadmap, "A new game shows
+   only")
 
 No draws are made, and no forming check is made that day. (Default, open question 4)
 The next check is the next day's.
@@ -203,12 +269,21 @@ The next check is the next day's.
   `days_left` stays 0.
 - The response task stays, with its progress and its workers. Progress made before the
   outbreak counts.
-- There is no limit on how long a riot lasts. Only finishing the task ends it.
+- There is no limit on how long a riot lasts. Only finishing the task ends it, by work or by
+  a call to the garrison.
+- A riot that breaks out is not over, so `Court the Garrison` does not arrive then. It
+  arrives when the riot is put down. (Stage D Roadmap, "A new game shows only")
 
 **Putting it down.** If the response task is finished while `riot_days` is above 0, the
 same things happen as in H4, but the line is the put-down line. Its day count is
-`riot_days` as it stands, which is the number of days that had an effect. That day has
-no effect of its own, and its threat step makes the forming check.
+`riot_days` as it stands, which is the number of days that had an effect.
+
+- **During task work,** that day has no effect of its own, and its threat step makes the
+  forming check. `Court the Garrison` arrives as in H4.
+- **Between ticks, by calling in the garrison,** the current day's effect has already
+  happened and is not undone, and the count includes it. The next day has no effect, and its
+  threat step makes the forming check. (Stage D Roadmap, "A soldiers' favour can be called
+  in")
 
 ### H7. The daily effect
 
@@ -237,7 +312,8 @@ counts, whatever its effect was. The line gives the amount taken, even if that i
 - `frozen_days` goes down by 1 after task work, if it is above 0. The freeze comes
   after that, so it covers the whole of the next day's work and nothing else.
 - On the frozen day paying tasks are skipped: no rolls, no draws and no log lines, and
-  their workers stay on them. The audit and the response task advance as usual.
+  their workers stay on them. The audit and the response task advance as usual, and so do
+  the three tasks that arrive in Stage D. (For those three: default, open question 10)
 - Putting the riot down does not lift a freeze already set.
 
 **Injury.** Let *n* be the number of subordinates whose `injured_days` is 0.
@@ -268,7 +344,11 @@ three injury days in a row. The next day then has no workers, and one of them re
 While a threat exists, `form` is not called, so nothing else can form. A riot that has
 broken out counts as existing. There is a response task in `tasks` between ticks exactly
 when `threat` is not `null`, and never more than one. (Decisions, "One threat at a time,
-to start"; Roadmap, "At most one threat")
+to start"; Roadmap, "At most one threat") This also holds straight after the garrison is
+called in, whether or not that ended the threat.
+
+The response task need not be last in `tasks`. The tasks that arrive in Stage D can come
+after it.
 
 ### H9. Log lines
 
@@ -292,8 +372,15 @@ question 6)
   `ResourceStockpile.type_name`. `<name>` is the display name.
 - One day reads `1 day`, in every line with a number of days. With today's numbers only
   the put-down line can say it. (`hub/decisions.md`, "Grammar")
+- `<n>` in the forming line is the new threat's `days_left`, so it is 6 or 7 with
+  informants. The line does not mention them. (Stage D Roadmap, "Finishing `Informant
+  Network`"; the wording is a default, open question 6)
 - The averted and put-down lines come straight after the ordinary
-  `Task '<task name>' completed!` line.
+  `Task '<task name>' completed!` line, in a call to the garrison too. There, the garrison's
+  own line comes before both.
+- An arrival reads `NEW TASK: <task name> is now available.` `favours.md`, F9, owns that line.
+  `Informant Network` arrives straight after the forming line. `Court the Garrison` arrives
+  after the strike line, or after the last line of the day's task work.
 - On the strike day of a riot, the outbreak line comes first, then the effect line.
 - Threat step lines come after the hunger line and before the tribute line.
 
@@ -315,7 +402,9 @@ Every path through the threat step. A draw that is not listed is not made.
 | Famine that day, or the game was already over | the step is not reached: none |
 
 - A day on which a threat was averted or a riot put down uses one of the first three
-  rows.
+  rows. So does the day after a garrison call that ended a threat.
+- Informants change none of the rows. Calling in the garrison and the arrival of a task make
+  no draws.
 - With *n* = 1 the call is `randi_range(0, 0)`. Godot returns 0 without moving the
   generator.
 - In a whole day these draws come after the task rolls and the three income draws, and
@@ -341,12 +430,21 @@ Every path through the threat step. A draw that is not listed is not made.
 - **A riot put down on a frozen day.** The response task still advances, so this can
   happen. Paying tasks lose that day and advance the day after. (H6, H7)
 - **A threat on the day the game ends.** It stays in `GameState.threat` as it was. (H1)
+- **`Informant Network` finished on the day a threat forms.** Task work comes first, so that
+  threat has the longer warning. (H2)
+- **A threat averted and a new one formed on the same day.** `Court the Garrison` arrives
+  between the two, so it stands before the new response task in `tasks`. (H2, H4)
+- **The garrison called in on the last day before a strike.** It is in time. (H4)
+- **A riot put down by the garrison on the day it froze work or injured someone.** The freeze
+  still covers the next day, and the injury still lasts its 3 days. (H6, H7)
+- **A garrison call that falls short.** The progress counts towards the task, also after a
+  riot breaks out, and is lost if a raid strikes. (H4 to H6)
 
 ## How to test
 
-Tests go in `tests/test_threats.gd`, a new file. They need no scene. They use only the
-names in "Class shape", so how the threat step is split into functions is up to the
-builder.
+Tests go in `tests/test_threats.gd`. They need no scene. They use only the names in "Class
+shape", so how the threat step is split into functions is up to the builder. T1 to T21 are
+from Stage C, and T22 to T31 are new in Stage D. "Tests that break" lists what changes.
 
 Every seeded value was produced in Godot 4.8 stable by a throwaway copy of the
 simulation with these rules. Expected values are for today's numbers in `Balance`: if
@@ -359,7 +457,15 @@ the owner tunes one, the tests that depend on it change with it.
 - "Next" is what `rng.randi_range(1, 1000)` returns straight after the last step. It
   fails if a draw was missed or added.
 - No random event happens in any test with a log, so no test depends on the event list,
-  except T5's event draws.
+  except the event draws of T5 and the comparison of whole days in T24.
+- `Informant Network` and `Court the Garrison` in `tasks` are written `informants` and
+  `garrison`, their ids. Unless a test says otherwise they are at progress 0 with nobody on
+  them.
+- "Add `garrison`" means calling `add_task` with the values in `favours.md`, F1. This logs
+  nothing.
+- **Every garrison call** is made like this: note `rng.state`, call `can_call_in_garrison()`,
+  then `call_in_garrison()`. Both return `true`, `rng.state` has not moved, and
+  `has_task("response")` is `true` exactly if `threat` is not `null`.
 - Logs are complete and exact.
 
 **Standard setup.** Construct a `GameState`, then replace `subordinates` with these
@@ -377,7 +483,7 @@ three, who have no need, and empty `tasks`:
 2. Add `forge`, "Forge", Logistics, required 100, paying 5 Materials. Then add `drill`,
    "Drill", Security, `duration_ticks` 5, paying nothing.
 3. Set the seed from T4's table for that kind and size, and tick once. It is now day 2,
-   and the threat and its task exist.
+   and `tasks` is `forge`, `drill`, `response`, `informants`.
 4. Set resources to (100, 100, 20) and `tribute.days_until_due` to 100, and clear
    `events_log`.
 5. Set `threat.days_left` to 1, unless the test says otherwise. The next tick, on day 3,
@@ -434,10 +540,15 @@ So 7.9% of fed days and 23.7% of hungry days form a threat, and 50% and 75% of t
 riots.
 
 **T4 (H2, H9). Forming within a day.** Standard setup, with no tasks. Set the seed and
-tick once. The log is the one forming line for day 2, for example
-`Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.` `tasks`
-holds only the response task, which matches the table in H2 with progress 0 and nobody
-on it.
+tick once. The log is two lines, the forming line and an arrival. For seed 63:
+
+```
+Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.
+Day 2: NEW TASK: Informant Network is now available.
+```
+
+`tasks` is `response`, `informants`. The response task matches the table in H2, with progress
+0 and nobody on it.
 
 | Seed | Threat | Task name | Required | Days | Resources | Next |
 |---|---|---|---|---|---|---|
@@ -455,6 +566,7 @@ log is empty and `threat` is `null`. With seed 3 and Biologics set to 0, one tic
 ```
 Day 2: The city went hungry. It needed 4 Biologics and had 1.
 Day 2: THREAT: A small riot is forming. It strikes in 3 days.
+Day 2: NEW TASK: Informant Network is now available.
 ```
 
 **T5 (draw table). Draws by hand.** For each seed from 1 to 500, with Biologics 30 and
@@ -473,16 +585,21 @@ the seed, then tick until the threat has struck.
 | 63 | small gang raid | 3, 2, 1 | Day 8 | (58, 4, 22) | 447 |
 | 2 | large bandit raid | 4, 3, 2, 1 | Day 9 | (30, 16, 25) | 627 |
 
-After the strike `threat` is `null` and `tasks` is empty. The logs are:
+Before the strike `tasks` is `response`, `informants`. After it `threat` is `null` and `tasks`
+is `informants`, `garrison`. The logs are:
 
 ```
 Day 5: THREAT: A small underhive gang raid is forming. It strikes in 3 days.
+Day 5: NEW TASK: Informant Network is now available.
 Day 8: The small underhive gang raid struck and took 15 Biologics.
+Day 8: NEW TASK: Court the Garrison is now available.
 ```
 
 ```
 Day 5: THREAT: A large outland bandit raid is forming. It strikes in 4 days.
+Day 5: NEW TASK: Informant Network is now available.
 Day 9: The large outland bandit raid struck and took 30 Materials.
+Day 9: NEW TASK: Court the Garrison is now available.
 ```
 
 "Next" shows that the countdown days and the strike day made no forming check.
@@ -496,26 +613,36 @@ resources are (55, 20, 23) and Next is 670. The log:
 
 ```
 Day 5: THREAT: A small riot is forming. It strikes in 3 days.
+Day 5: NEW TASK: Informant Network is now available.
 Day 6: Test Administrator made 5 progress on Put Down the Riot
 Day 7: Test Administrator made 5 progress on Put Down the Riot
 Day 8: Test Administrator made 4 progress on Put Down the Riot
 Day 8: Task 'Put Down the Riot' completed!
 Day 8: The small riot was averted.
+Day 8: NEW TASK: Court the Garrison is now available.
 ```
 
 *Large:* seed 4188, workers `agent` then `second`. Progress after Days 6, 7 and 8 is 3, 11
-and 19. After Day 9, resources are (60, 18, 25) and Next is 64. The log is the forming line
-for Day 5, `Day 5: THREAT: A large underhive gang raid is forming. It strikes in 4 days.`,
-then two progress lines on `Stop the Gang Raid` for each of Days 6 to 9, with `agent` first
-(2 and 1; 5 and 3; 1 and 7; 3 and 10), then:
+and 19. After Day 9, resources are (60, 18, 25) and Next is 64. The log:
 
 ```
+Day 5: THREAT: A large underhive gang raid is forming. It strikes in 4 days.
+Day 5: NEW TASK: Informant Network is now available.
+Day 6: Test Administrator made 2 progress on Stop the Gang Raid
+Day 6: Second Administrator made 1 progress on Stop the Gang Raid
+Day 7: Test Administrator made 5 progress on Stop the Gang Raid
+Day 7: Second Administrator made 3 progress on Stop the Gang Raid
+Day 8: Test Administrator made 1 progress on Stop the Gang Raid
+Day 8: Second Administrator made 7 progress on Stop the Gang Raid
+Day 9: Test Administrator made 3 progress on Stop the Gang Raid
+Day 9: Second Administrator made 10 progress on Stop the Gang Raid
 Day 9: Task 'Stop the Gang Raid' completed!
 Day 9: The large underhive gang raid was averted.
+Day 9: NEW TASK: Court the Garrison is now available.
 ```
 
-In both, `threat` is `null`, `tasks` and `completed_tasks` are empty, and the workers'
-`current_task` is `""`.
+In both, `threat` is `null`, `tasks` is `informants`, `garrison`, `completed_tasks` is empty,
+and the workers' `current_task` is `""`.
 
 **T8 (H4). A new threat on the day one is averted.** Formed setup, small gang raid, with
 `days_left` 2. Set the response task's progress to 11 and assign `agent`. Set seed 215 and
@@ -525,11 +652,13 @@ tick once. The log:
 Day 3: Test Administrator made 2 progress on Stop the Gang Raid
 Day 3: Task 'Stop the Gang Raid' completed!
 Day 3: The small underhive gang raid was averted.
+Day 3: NEW TASK: Court the Garrison is now available.
 Day 3: THREAT: A large outland bandit raid is forming. It strikes in 4 days.
 ```
 
-`threat` is the new one, with `days_left` 4. The only response task is
-`Stop the Bandit Raid`, 0 of 24, with nobody on it. `agent` is free. Resources are
+`threat` is the new one, with `days_left` 4. `tasks` is `forge`, `drill`, `informants`,
+`garrison`, `response`. The response task is `Stop the Bandit Raid`, 0 of 24, with nobody on
+it. `agent` is free. Resources are
 (101, 98, 22) and Next is 519.
 
 ### Raids
@@ -561,12 +690,14 @@ and Start + 1 for Materials.
 A start of -1 is possible only in a test; it is the way to have no Materials at a strike.
 
 After a gang raid Materials are 101; after a bandit raid Biologics are 98; Minerals are 21.
-In every case Next is 926, `threat` is `null`, `tasks` is `forge` and `drill`,
-`completed_tasks` is empty, `agent` is free, and the log is two lines, for example:
+In every case Next is 926, `threat` is `null`, `tasks` is `forge`, `drill`, `informants`,
+`garrison`, `completed_tasks` is empty, `agent` is free, and the log is three lines, for
+example:
 
 ```
 Day 3: Test Administrator made 4 progress on Stop the Gang Raid
 Day 3: The small underhive gang raid struck and took 15 Biologics.
+Day 3: NEW TASK: Court the Garrison is now available.
 ```
 
 ### Riots
@@ -582,7 +713,8 @@ Day 3: The small underhive gang raid struck and took 15 Biologics.
 | 6 | 4 | food, 12 | 0 | 2 | 8 | (108, 70, 24) |
 | 7 | 5 | food, 14 | 0 | 1 | 8 | (111, 54, 25) |
 
-`days_left` is 0 throughout, and the response task stays at 0 of 12. Next is 635. The log:
+`days_left` is 0 throughout, and the response task stays at 0 of 12. `tasks` is `forge`,
+`drill`, `response`, `informants` after every tick: `garrison` does not arrive. Next is 635. The log:
 
 ```
 Day 3: Test Administrator made 3 progress on Forge
@@ -615,9 +747,11 @@ Day 5: The riot destroyed 10 Biologics.
 Day 6: Test Administrator made 2 progress on Put Down the Riot
 Day 6: Task 'Put Down the Riot' completed!
 Day 6: The small riot was put down after 3 days.
+Day 6: NEW TASK: Court the Garrison is now available.
 ```
 
-After Day 6 `threat` is `null`, `agent` is free, and `tasks` is `forge` and `drill`.
+After Day 6 `threat` is `null`, `agent` is free, and `tasks` is `forge`, `drill`,
+`informants`, `garrison`.
 
 **T12 (H7). Too little food.** Formed setup, small riot and again large riot. Set Biologics
 to "Start", set seed 22 and tick once. The day's income is 1 Biologics, so the stock at the
@@ -643,6 +777,7 @@ Biologics.` Next is 438.
 | 627 | 2 | `third` | no task | 5, `agent` | 2, `second` | (103, 97, 21) |
 
 The injured one has `injured_days` 3 and `current_task` `""`. The other two are unchanged.
+`tasks` is `forge`, `drill`, `response`, `informants`.
 The last log line is `Day 3: The riot injured <name>, who cannot be assigned for 3 days.`
 
 Then tick three more times. `injured_days` is 2, 1 and 0. The riot destroys 12, 14 and 16
@@ -674,7 +809,7 @@ times.
 | 4, the frozen day | 0 | 1 | 2 | 3 | (104, 83, 22) |
 | 5 | 0 | 4 | 3 | 6 | (107, 66, 24) |
 
-All three stay on their tasks throughout. Next is 294. The log:
+All three stay on their tasks throughout, and `informants` comes last in `tasks`. Next is 294. The log:
 
 ```
 Day 3: Test Administrator made 1 progress on Forge
@@ -704,6 +839,7 @@ Day 3: The riot froze work. Paying tasks will not advance tomorrow.
 Day 4: Test Administrator made 6 progress on Put Down the Riot
 Day 4: Task 'Put Down the Riot' completed!
 Day 4: The small riot was put down after 1 day.
+Day 4: NEW TASK: Court the Garrison is now available.
 Day 5: Second Administrator made 1 progress on Forge
 ```
 
@@ -715,20 +851,25 @@ injured 167 times.
 
 **T18 (H8). No second threat.** For each seed from 1 to 200, on a hungry day: formed setup,
 small gang raid, with `days_left` 3 and Biologics 0. Set the seed and tick once. `threat` is
-the same object, with `days_left` 2. There is one response task, and no line contains
-`THREAT`. Do the same with a small riot that has `days_left` 0 and `riot_days` set to 1:
+the same object, with `days_left` 2. `tasks` is `forge`, `drill`, `response`, `informants`, and
+no line contains `THREAT`. Do the same with a small riot that has `days_left` 0 and `riot_days` set to 1:
 `threat` is the same object, with `riot_days` 2.
 
 **T19 (H8). Over long games.** For each seed from 1 to 50, make a new game with that seed and
 tick 200 times with nobody assigned. Before each tick set Materials to 5000, and Biologics to
-0 and 500 in turn, so that the game does not end. After every tick, `tasks` holds one response
-task, in last place, if `threat` is set, and none if it is `null`. After every tick, at most
+0 and 500 in turn, so that the game does not end. After every tick, `tasks` is `quota`,
+`harvest`, `audit`, then `informants`, `garrison`, `nobles` and `response`, each at most once
+and in the order they were added. `response` is there exactly if `threat` is set. `informants`
+is there once a threat has formed, `garrison` once one is over, `nobles` once a tribute has been
+paid. After the last tick all 50 games have `informants` and `nobles`, and 17 have `garrison`. In
+the other 33 the first threat was a riot, which never ends because nobody answers it. After every
+tick, at most
 two subordinates have an `injured_days` of 1 or 2, which is why the "nobody uninjured" case
 does not arise.
 
 **T20 (H1). Famine stops the threat step.** Formed setup, small gang raid. Set Biologics to 0
 and `population.hungry_days` to 2. Set seed 1 and tick once. The threat is still there with
-`days_left` 1, its task is still in `tasks`, and Next is 749. The log:
+`days_left` 1, `tasks` is still `forge`, `drill`, `response`, `informants`, and Next is 749. The log:
 
 ```
 Day 3: The city went hungry. It needed 4 Biologics and had 1.
@@ -737,13 +878,273 @@ Day 3: FAMINE: The city has starved.
 
 **T21 (H1, H5). A bandit raid on tribute day.** Formed setup, small bandit raid. Set
 `tribute.days_until_due` to 1 and Materials to "Start". Set seed 1 and tick once. The day's
-income is 1 Materials, and 30 are due. The first log line is
-`Day 3: The small outland bandit raid struck and took 15 Materials.`
+income is 1 Materials, and 30 are due. The log starts with these two lines:
 
-| Start | Second and last line | Materials | `tribute.failed` | Next |
+```
+Day 3: The small outland bandit raid struck and took 15 Materials.
+Day 3: NEW TASK: Court the Garrison is now available.
+```
+
+| Start | Lines after them | Materials | `tribute.failed` | Next |
 |---|---|---|---|---|
 | 43 | `Day 3: WARNING: Failed to pay Imperial tribute! Consequences incoming...` | 29 | `true` | 749 |
-| 44 | `Day 3: Imperial tribute of 30 Materials paid.` | 0 | `false` | 730 |
+| 44 | `Day 3: Imperial tribute of 30 Materials paid.`, then `Day 3: NEW TASK: Court the Noble Houses is now available.` | 0 | `false` | 730 |
+
+### Informants, arriving tasks and the garrison
+
+**T22 (H2). `form` with informants, every kind and size.** Call `Threat.form(rng, hungry, true)`
+once on a new generator. The seeds, kinds, sizes and Next values are those of T2. `riot_days` is
+0, and the generator's `state` equals that of a second one with the same seed after
+`Threat.form(rng, hungry)`.
+
+| `hungry` | Seed | Result | `days_left` | Next |
+|---|---|---|---|---|
+| `false` | 1 | `null` | | 790 |
+| `false` | 144 | small `GANG_RAID` | 6 | 276 |
+| `false` | 28 | large `GANG_RAID` | 7 | 170 |
+| `false` | 122 | small `BANDIT_RAID` | 6 | 264 |
+| `false` | 76 | large `BANDIT_RAID` | 7 | 189 |
+| `false` | 13 | small `RIOT` | 6 | 431 |
+| `false` | 105 | large `RIOT` | 7 | 749 |
+| `true` | 1 | `null` | | 790 |
+| `true` | 74 | small `GANG_RAID` | 6 | 743 |
+| `true` | 28 | large `GANG_RAID` | 7 | 170 |
+| `true` | 122 | small `BANDIT_RAID` | 6 | 264 |
+| `true` | 150 | large `BANDIT_RAID` | 7 | 412 |
+| `true` | 76 | small `RIOT` | 6 | 587 |
+| `true` | 42 | large `RIOT` | 7 | 499 |
+
+**T23 (H3). A countdown with informants.** Standard setup, with no tasks. Set `day` to 4,
+resources to (100, 100, 20), `tribute.days_until_due` to 100 and `informant_days` to 15. Set the
+seed, then tick until the threat has struck.
+
+| Seed | Threat | `days_left` after Days 5, 6, ... | Strikes on | `informant_days` then | Resources then | Next |
+|---|---|---|---|---|---|---|
+| 63 | small gang raid | 6, 5, 4, 3, 2, 1 | Day 11 | 8 | (114, 66, 28) | 867 |
+| 2 | large bandit raid | 7, 6, 5, 4, 3, 2, 1 | Day 12 | 7 | (87, 80, 25) | 66 |
+
+`tasks` is `response`, `informants` before the strike and `informants`, `garrison` after it. The
+logs:
+
+```
+Day 5: THREAT: A small underhive gang raid is forming. It strikes in 6 days.
+Day 5: NEW TASK: Informant Network is now available.
+Day 11: The small underhive gang raid struck and took 15 Biologics.
+Day 11: NEW TASK: Court the Garrison is now available.
+```
+
+```
+Day 5: THREAT: A large outland bandit raid is forming. It strikes in 7 days.
+Day 5: NEW TASK: Informant Network is now available.
+Day 12: The large outland bandit raid struck and took 30 Materials.
+Day 12: NEW TASK: Court the Garrison is now available.
+```
+
+Do both again with `informant_days` 2. They run out on Day 6, during the countdown.
+`informant_days` is 0 at the end, and everything else is the same.
+
+**T24 (H2). Informants on their last days.** Standard setup, with no tasks. Set `informant_days`
+as shown, set the seed and tick once.
+
+| Seed | `informant_days` before | After | `days_left` | Resources | Next |
+|---|---|---|---|---|---|
+| 63 | 1 | 0 | 3 | (52, 27, 20) | 588 |
+| 63 | 2 | 1 | 6 | (52, 27, 20) | 588 |
+| 2 | 1 | 0 | 4 | (52, 28, 20) | 781 |
+| 2 | 2 | 1 | 7 | (52, 28, 20) | 781 |
+
+The log is the forming line with that number of days, then the arrival of `Informant Network`.
+For the second row:
+
+```
+Day 2: THREAT: A small underhive gang raid is forming. It strikes in 6 days.
+Day 2: NEW TASK: Informant Network is now available.
+```
+
+Then, for each seed from 1 to 500, tick one state with `informant_days` 0 and another with 15,
+both from the standard setup with no tasks. The generators' `state` and the resources are equal,
+and a threat formed in both or in neither.
+
+**T25 (H2, H5). The first threat and the second.** Standard setup, with no tasks. Set seed 1479
+and tick five times.
+
+| After Day | `tasks` |
+|---|---|
+| 2, 3, 4 | `response`, `informants` |
+| 5 | `informants`, `garrison` |
+| 6 | `informants`, `garrison`, `response` |
+
+`threat` is a small bandit raid with `days_left` 3. Resources are (46, 17, 24) and Next is 270.
+The log:
+
+```
+Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.
+Day 2: NEW TASK: Informant Network is now available.
+Day 5: The small outland bandit raid struck and took 15 Materials.
+Day 5: NEW TASK: Court the Garrison is now available.
+Day 6: THREAT: A small outland bandit raid is forming. It strikes in 3 days.
+```
+
+**T26 (H4, H5, H6). Where the arrival of `garrison` falls.** Formed setup. Assign `agent` to
+`response` and `second` to `informants`, which comes after it in `tasks`.
+
+*Averted.* Small gang raid, with `days_left` 2 and `response` at progress 11. Set seed 1 and tick
+once. Resources are (102, 97, 20) and Next is 588. The log:
+
+```
+Day 3: Test Administrator made 4 progress on Stop the Gang Raid
+Day 3: Task 'Stop the Gang Raid' completed!
+Day 3: The small underhive gang raid was averted.
+Day 3: Second Administrator made 9 progress on Informant Network
+Day 3: NEW TASK: Court the Garrison is now available.
+```
+
+*A raid that struck.* Small gang raid. Set seed 1 and tick once. Resources are (102, 82, 20) and
+Next is 130. The log:
+
+```
+Day 3: Test Administrator made 4 progress on Stop the Gang Raid
+Day 3: Second Administrator made 9 progress on Informant Network
+Day 3: The small underhive gang raid struck and took 15 Biologics.
+Day 3: NEW TASK: Court the Garrison is now available.
+```
+
+In both, `tasks` is `forge`, `drill`, `informants`, `garrison`, with `informants` at progress 9 and
+`second` still on it.
+
+*A riot.* Small riot. Set seed 22 and tick once. The riot has broken out, `tasks` is `forge`,
+`drill`, `response` at progress 1 and `informants` at progress 3, and resources are (101, 97, 21):
+nothing has arrived. Set `response` to progress 11 and tick once more. `tasks` is `forge`, `drill`,
+`informants` at progress 7 with `second` on it, and `garrison`. Resources are (104, 95, 21) and
+Next is 65. The log:
+
+```
+Day 3: Test Administrator made 1 progress on Put Down the Riot
+Day 3: Second Administrator made 3 progress on Informant Network
+Day 3: The small riot has broken out.
+Day 3: The riot froze work. Paying tasks will not advance tomorrow.
+Day 4: Test Administrator made 2 progress on Put Down the Riot
+Day 4: Task 'Put Down the Riot' completed!
+Day 4: The small riot was put down after 1 day.
+Day 4: Second Administrator made 4 progress on Informant Network
+Day 4: NEW TASK: Court the Garrison is now available.
+```
+
+**T27 (H2, H4, H9). Averted, informants active and a new threat, all on one day.** Formed setup,
+small gang raid, with `days_left` 2. Set `response` to progress 11 and `informants` to progress 9.
+Assign `agent` to `response` and `second` to `informants`. Set seed 29 and tick once. The log:
+
+```
+Day 3: Test Administrator made 2 progress on Stop the Gang Raid
+Day 3: Task 'Stop the Gang Raid' completed!
+Day 3: The small underhive gang raid was averted.
+Day 3: Second Administrator made 4 progress on Informant Network
+Day 3: Task 'Informant Network' completed! Informants are active for 15 days.
+Day 3: NEW TASK: Court the Garrison is now available.
+Day 3: THREAT: A large outland bandit raid is forming. It strikes in 7 days.
+```
+
+`threat` has `days_left` 7 and `informant_days` is 15. `tasks` is `forge`, `drill`, `informants`,
+`garrison`, `response`, all at progress 0 with nobody on them. Everyone is free. Resources are
+(103, 97, 21) and Next is 127.
+
+**T28 (H4). The garrison averts a raid.** Formed setup, small gang raid: the strike is due in the
+next tick. Add `garrison`, and set `soldiers_favours` to 1 and `response` to progress 3. Assign
+`agent` to `response` and `second` to `forge`. Set seed 1 and call in the garrison.
+
+At once: `threat` is `null`, `tasks` is `forge`, `drill`, `informants`, `garrison`, `agent` is free,
+`second` is still on `forge`, `soldiers_favours` is 0, `completed_tasks` is empty and resources are
+(100, 100, 20). Then tick once: no strike, and nothing forms. Resources are (101, 98, 21) and Next
+is 52. The log, whose first three lines are there before the tick:
+
+```
+Day 2: A soldiers' favour was called in. The garrison made 12 progress on Stop the Gang Raid.
+Day 2: Task 'Stop the Gang Raid' completed!
+Day 2: The small underhive gang raid was averted.
+Day 3: Second Administrator made 8 progress on Forge
+```
+
+**T29 (H4, H6, H7). The garrison puts down a riot.** Formed setup, small riot. Add `garrison` and
+set `soldiers_favours` to 1. Assign `agent` to `response` and `second` to `forge`. Set seed 2 and
+tick once. The riot has broken out, with `riot_days` 1, and `response` is at 4 of 12. Call in the
+garrison.
+
+At once: `threat` is `null`, `tasks` is `forge`, `drill`, `informants`, `garrison`, `agent` is free
+and `second` is still on `forge`. `frozen_days` is still 1, and resources are (101, 97, 21). Then
+tick once more. The freeze still covers that day, so `forge` stays at 1, and `frozen_days` is 0
+after it. The forming check is made and a large gang raid forms, with `days_left` 4. `tasks` is
+`forge`, `drill`, `informants`, `garrison`, `response`. Resources are (102, 94, 23) and Next is 570.
+The log:
+
+```
+Day 3: Second Administrator made 1 progress on Forge
+Day 3: Test Administrator made 4 progress on Put Down the Riot
+Day 3: The small riot has broken out.
+Day 3: The riot froze work. Paying tasks will not advance tomorrow.
+Day 3: A soldiers' favour was called in. The garrison made 12 progress on Put Down the Riot.
+Day 3: Task 'Put Down the Riot' completed!
+Day 3: The small riot was put down after 1 day.
+Day 4: THREAT: A large underhive gang raid is forming. It strikes in 4 days.
+```
+
+**T30 (H4, H5, H6). The garrison falls short.** Formed setup. Add `garrison`, and set
+`soldiers_favours` to 1 and `response` to progress 5. Make the assignments below, set seed 22 and
+call in the garrison. `threat` is the same object with `days_left` 1, and `response` is at 17 of 24
+with its workers. Then tick once.
+
+*Large bandit raid, `agent` then `second` on `response`.* The raid strikes. `threat` is `null`,
+`tasks` is `forge`, `drill`, `informants`, `garrison`, and both workers are free. Resources are
+(71, 97, 21) and Next is 438. `garrison` was there already, so there is no arrival line. The log:
+
+```
+Day 2: A soldiers' favour was called in. The garrison made 12 progress on Stop the Bandit Raid.
+Day 3: Test Administrator made 1 progress on Stop the Bandit Raid
+Day 3: Second Administrator made 3 progress on Stop the Bandit Raid
+Day 3: The large outland bandit raid struck and took 30 Materials.
+```
+
+*Large riot, `agent` on `response`.* The riot breaks out. `threat` is the same object with
+`riot_days` 1, and `response` is at 18 of 24 with `agent` on it. Resources are (102, 88, 20) and
+Next is 58. The log:
+
+```
+Day 2: A soldiers' favour was called in. The garrison made 12 progress on Put Down the Riot.
+Day 3: Test Administrator made 1 progress on Put Down the Riot
+Day 3: The large riot has broken out.
+Day 3: The riot destroyed 10 Biologics.
+```
+
+**T31 (H8). Garrison calls over long games.** Play the 50 games of T19 again. After every fifth
+tick, if `threat` is set, set `soldiers_favours` to 1 and call in the garrison. The checks of T19 on
+`tasks` hold after every tick and straight after every call. In all, 1142 calls are made and 855 of
+them end the threat. After the last tick all 50 games have `garrison`.
+
+### Tests that break
+
+With the Stage D rules in place these fifteen existing methods in `tests/test_threats.gd` fail,
+because a line or a task now arrives. No draw, resource value or Next value changes in any of them.
+
+| Method | What changes |
+|---|---|
+| `test_t4_forming_within_a_day` | log, `tasks` |
+| `test_t4_forming_on_a_hungry_day` | log |
+| `test_t6_the_countdown` | logs, `tasks` before and after the strike |
+| `test_t7_averted_on_the_last_possible_day` | logs, `tasks` each day and at the end |
+| `test_t8_a_new_threat_on_the_day_one_is_averted` | log, `tasks`; the response task is now the fifth, at index 4 |
+| `test_t9_what_a_raid_takes` | logs, `tasks` |
+| `test_t10_a_riot_of_several_days` | `tasks` |
+| `test_t11_food_on_three_days_then_put_down` | logs, `tasks` |
+| `test_t13_who_is_injured` | `tasks` |
+| `test_t15_a_freeze_and_the_day_after` | `tasks` |
+| `test_t16_put_down_after_one_day` | log |
+| `test_t18_no_second_threat` | `tasks` |
+| `test_t19_over_long_games` | `tasks`; the response task is no longer always last |
+| `test_t20_famine_stops_the_threat_step` | `tasks` |
+| `test_t21_a_bandit_raid_on_tribute_day` | logs |
+
+These eight still pass unchanged: `test_t1_constants`, `test_t2_form_every_kind_and_size`,
+`test_t2_thresholds`, `test_t3_odds`, `test_t5_draws_by_hand`, `test_t12_too_little_food`,
+`test_t14_counting_only_the_uninjured` and `test_t17_effect_odds`.
 
 ## Open questions
 
@@ -755,13 +1156,22 @@ The owner has not made these choices. Each has a default, so none blocks the bui
 2. **Does a riot have its first effect on the strike day?** Default: yes. "Each day it lasts"
    then includes the first.
 3. **Can a new threat form on the day one is averted or a riot is put down?** Default: yes,
-   by the ordinary check.
+   by the ordinary check. After a garrison call the next check is the next day's, because that
+   day's threat step is already over.
 4. **Can a new threat form on the day a raid strikes?** Default: no. The next check is the
    next day's.
 5. **Can busy subordinates be moved to a response task?** Default: yes. They leave their
    task, whose progress stays. Every other assignment of a busy subordinate is still refused.
    `tasks.md` owns the rule.
 6. **Wording.** Default: the names and log lines in H2 and H9. The freeze line says
-   `tomorrow`, which is right only while `FREEZE_DAYS` is 1.
+   `tomorrow`, which is right only while `FREEZE_DAYS` is 1. The forming line shows the longer
+   time with informants but does not say why it is longer.
 7. **What happens on an injury day with nobody uninjured?** Default: food is destroyed
    instead. Normal play cannot reach this (H7).
+8. **Do informants change a threat that is already announced?** Default: no, neither when they
+   become active nor when they run out. `favours.md` has the same default.
+9. **When in the day does `Court the Garrison` arrive?** Default: after all the day's task work if
+   the threat ended by work, and straight after the strike line if a raid struck. `favours.md` has
+   the same default.
+10. **Does a work freeze stop the tasks that arrive in Stage D?** Default: no. It stops paying
+    tasks only. `favours.md` has the same default.

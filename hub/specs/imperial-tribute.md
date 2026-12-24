@@ -9,11 +9,13 @@ noble houses can delay a payment, or keep the one after it from growing.
 marked "Stage B" come from "Tribute climbs" and the other entries under "Stage B"
 in `hub/decisions.md`. Two older rules come from "Changes from the prototype" in
 the same file: a failed tribute ends the game (R5, R9), and the low Materials alert
-(R10). The other rules came from `reference/grimdark_system_admin.py`, which is now
-only a record. The function names in brackets say where each of those was read.
+(R10). Stage D adds to the alert. The other rules came from
+`reference/grimdark_system_admin.py`, which is now only a record. The function names in
+brackets say where each of those was read.
 
 The rules marked "Stage D" come from "Stage D" in `hub/decisions.md`, "The nobles' favour
-has two uses", and from the acceptance line "A nobles' favour can be called in" under
+has two uses" and "The low Materials alert is given again after a delay", and from the
+acceptance lines "A nobles' favour can be called in" and "After a tribute is delayed" under
 "Stage D" in `hub/roadmap.md`. A rule marked "default" is a working choice and is listed
 under "Open questions".
 
@@ -51,8 +53,9 @@ Related specs:
   Only a new game goes on from there. (`hub/decisions.md`, "A failed tribute ends
   the game")
 - When 3 days are left and the hive holds fewer Materials than the amount due,
-  the player is alerted, at most once per tribute. (`hub/decisions.md`, "Low
-  Materials alert")
+  the player is alerted. That happens at most once for a tribute that is not delayed.
+  (`hub/decisions.md`, "Low Materials alert") If the tribute is delayed, the alert is given
+  again when the new countdown reaches 3 days and Materials are still too few. (Stage D)
 - On a day when the city starves, no tribute is taken or missed. The game has
   already ended. (Stage B, "Famine")
 - The player does nothing to pay, and has no control to pay early or refuse. Without a
@@ -62,7 +65,7 @@ Related specs:
 
 `ImperialTribute` extends `RefCounted` and lives in
 `scripts/sim/imperial_tribute.gd`. The fields and methods it had keep their names and
-types. Stage D adds the last three fields and the last two methods.
+types. Stage D adds the last two fields and the last two methods.
 
 | Member | Meaning |
 |---|---|
@@ -71,7 +74,6 @@ types. Stage D adds the last three fields and the last two methods.
 | `failed: bool` | Set by a miss |
 | `is_delayed: bool` | This tribute has been delayed, so it cannot be delayed again |
 | `is_held: bool` | The next payment will not make `amount` grow |
-| `alert_passed: bool` | This tribute was delayed after the day of its alert, so the alert is not given again (R10) |
 | `count_down() -> void` | One day passes (R2) |
 | `is_due() -> bool` | Whether tribute is handled today (R3) |
 | `handle(stockpile: ResourceStockpile, day: int) -> String` | Pays or misses (R4, R5) |
@@ -87,6 +89,13 @@ the call is allowed, use up the favour, call these methods and write the log lin
 (`favours.md`, F7 and F8). Nothing else in the game calls them. (The two names are defaults,
 open question 13)
 
+**There is no `alert_passed`.** The first plan for Stage D had a third field with this name,
+to stop a second alert for a delayed tribute. The owner has since decided that the alert is
+given again (R10), so the field would have nothing to do, and it is left out. `favours.md`
+(F7 and its tests) and `daily-tick.md` may still name it until they are corrected. On this
+point this spec is the one to follow. (Stage D, "The low Materials alert is given again after
+a delay"; leaving the field out is a default, open question 15)
+
 The numbers come from `scripts/sim/balance.gd`. (Stage B, "Balance numbers live in
 one script")
 
@@ -100,8 +109,8 @@ one script")
 
 No other file in `scripts/` repeats them. `ALERT_DAYS` (3) stays in
 `imperial_tribute.gd`, because it is not one of the shared `Balance` constants. The comments
-there that say `amount` grows with every payment, and that the alert needs no flag, are no
-longer true and are replaced.
+there that say `amount` grows with every payment, and that the countdown is at `ALERT_DAYS`
+after only one tick per tribute, are no longer true and are replaced.
 
 `GameState.game_over_cause()` is `GameOverCause.TRIBUTE` when `tribute.failed` is
 `true`. A famine is the other way a game can end, and it never sets `failed`.
@@ -112,8 +121,8 @@ longer true and are replaced.
 ### R1. Starting values
 Every new game starts with `days_until_due` 7 and `amount` 30, both read from
 `Balance`, and with `failed` `false`. (`hub/decisions.md`, Stage B, "Tribute climbs"
-and "Balance numbers live in one script") `is_delayed`, `is_held` and `alert_passed` are
-`false` too. (Stage D)
+and "Balance numbers live in one script") `is_delayed` and `is_held` are `false` too.
+(Stage D)
 
 ### R2. The countdown
 `days_until_due` goes down by exactly 1 at the start of every tick, together
@@ -146,8 +155,8 @@ If Materials at that moment are at least `amount`:
    of payment, also when the tribute was delayed. (Default, open question 10)
 4. `amount` goes up by `Balance.TRIBUTE_GROWTH`, 10, unless `is_held` is `true`. If it is,
    `amount` stays as it is. (Stage D)
-5. `is_delayed`, `is_held` and `alert_passed` all become `false`, so the next tribute can be
-   delayed, held and alerted about in its turn. (Stage D)
+5. `is_delayed` and `is_held` both become `false`, so the next tribute can be delayed and
+   held in its turn. (Stage D)
 
 `failed` is not changed. The line must name the amount from before step 4.
 
@@ -164,9 +173,9 @@ If Materials at that moment are less than `amount`:
 3. `failed` is set to `true`.
 
 Nothing else changes. `days_until_due` is not reset: it keeps the value it had,
-which is 0 in normal play. `amount` does not grow. `is_delayed`, `is_held` and
-`alert_passed` keep their values. (Default, open question 14) Biologics, Minerals, tasks and
-subordinates are not affected.
+which is 0 in normal play. `amount` does not grow. `is_delayed` and `is_held` keep their
+values. (Default, open question 14) Biologics, Minerals, tasks and subordinates are not
+affected.
 
 The tick ends at once after the missed line, and later ticks change nothing
 (`daily-tick.md`). Nothing sets `failed` back to `false`; a new game has a new
@@ -241,9 +250,9 @@ the day the city starved. (`hub/decisions.md`, Stage B, "Famine")
 
 ### R10. The low Materials alert
 `is_low_materials_alert(stockpile)` returns `true` when `days_until_due` is
-exactly 3, `alert_passed` is `false`, and the stockpile's Materials are below `amount`. In
-every other case it returns `false`. Holding exactly `amount` gives `false`. It changes
-nothing and makes no draws.
+exactly 3 and the stockpile's Materials are below `amount`. In every other case it returns
+`false`. Holding exactly `amount` gives `false`. It changes nothing and makes no draws. It
+does not look at `is_delayed` or `is_held`.
 
 - `amount` is the current one, so without a hold the second tribute is judged against 40,
   the third against 50, and so on. (`hub/decisions.md`, Stage B, "Tribute climbs") A hold
@@ -251,32 +260,35 @@ nothing and makes no draws.
   judged. (Stage D)
 - The screen asks once after each tick, when the tick is complete. The Materials
   it looks at therefore include that day's income and any random event.
-- **The alert comes at most once per tribute.** (`hub/decisions.md`, "Low Materials
-  alert") If the tribute is not delayed, the countdown is 3 after exactly one tick. If every
-  tribute is paid and none is delayed, the days it can come are 5, 15, 25, 35 and so on.
-- **Delayed with 4 or more days left.** The countdown has not been at 3 yet. The alert is
-  judged once, when the countdown reaches 3 after the delay. (Default, open question 9)
-- **Delayed with 3 days or fewer left.** The countdown will reach 3 a second time, but the
-  alert has been judged and is not judged again. That holds whether or not it was given the
-  first time. `delay()` sets `alert_passed` for this (R11). (Default, open question 9)
-- `alert_passed` is set only by such a delay. It stays `false` when the countdown merely
-  passes 3, because an undelayed countdown cannot come back to 3.
+- **Not delayed: at most once per tribute.** The countdown is 3 after exactly one tick.
+  (`hub/decisions.md`, "Low Materials alert") If every tribute is paid and none is delayed,
+  the days it can come are 5, 15, 25, 35 and so on.
+- **Delayed: judged each time the countdown reaches 3.** The day of the delay itself brings
+  no alert, because the countdown is then at least 6. (Stage D, "The low Materials alert is
+  given again after a delay")
+  - Delayed with 4 or more days left, the countdown has not been at 3 yet. It gets there once,
+    after the delay, so the alert can come once.
+  - Delayed with 3 days or fewer left, the countdown reaches 3 a second time, 5 days after the
+    first. If Materials are below `amount` both times, the alert comes twice for this tribute.
+    A tribute can be delayed only once, so it is never more than twice.
+  - The second judging does not depend on the first. A player who had enough the first time
+    and falls short later is alerted the second time. (Default, open question 9)
+- No flag is needed for any of this. The countdown alone decides it.
 - Falling short later, with 2 days or 1 day left, gives no alert.
 - It does not look at whether the game is over.
 - What the pop-up says, and pausing the clock, are for `main-screen.md`.
 
 The rule itself is from `hub/decisions.md`, "Low Materials alert". Stage B does not change
-it, and Stage D adds only `alert_passed`, which keeps it to once per tribute.
+it. In Stage D the method stays as it was, and only the number of times the countdown can
+reach 3 is new.
 
 ### R11. Delaying the tribute
 `delay()` does this, in this order: (Stage D)
 
-1. If `days_until_due` is `ALERT_DAYS`, 3, or less, `alert_passed` becomes `true`.
-2. `days_until_due` goes up by `Balance.TRIBUTE_DELAY_DAYS`, 5.
-3. `is_delayed` becomes `true`.
+1. `days_until_due` goes up by `Balance.TRIBUTE_DELAY_DAYS`, 5.
+2. `is_delayed` becomes `true`.
 
-`amount`, `failed` and `is_held` do not change. Step 1 looks at the counter from before
-step 2.
+`amount`, `failed` and `is_held` do not change.
 
 - A tribute can be delayed once. `GameState` refuses a second delay while `is_delayed` is
   `true` (`favours.md`, F7). The payment sets it to `false`, so the next tribute can be
@@ -288,8 +300,8 @@ step 2.
 |---|---|---|---|---|---|
 | 10 | 15 | Day 8 | Day 23 | Day 33 | Day 20 |
 | 4 | 9 | Day 14 | Day 23 | Day 33 | Day 20 |
-| 3 | 8 | Day 15 | Day 23 | Day 33 | Day 15 |
-| 1 | 6 | Day 17 | Day 23 | Day 33 | Day 15 |
+| 3 | 8 | Day 15 | Day 23 | Day 33 | Days 15 and 20 |
+| 1 | 6 | Day 17 | Day 23 | Day 33 | Days 15 and 20 |
 
 ### R12. Holding the next demand
 `hold()` sets `is_held` to `true` and changes nothing else. (Stage D)
@@ -326,19 +338,20 @@ step 2.
   `amount` grows once, unless it is held. A miss leaves the counter where it was.
 - **`handle` called again after a miss.** The game never does this; only a test
   can. `handle` does not look at `failed`: it pays or misses as usual, a payment
-  makes `amount` grow unless it is held and clears the three Stage D fields, and `failed`
+  makes `amount` grow unless it is held and clears the two Stage D fields, and `failed`
   stays `true` even if it pays.
 - **Alert, then enough Materials in time.** The tribute is paid as usual. The
   alert has no effect of its own.
 - **The alert is not a forecast.** Income, payouts and raids after it can still
   change whether the tribute is paid, either way.
 - **A delay on the last day.** With 1 day left the counter becomes 6. The alert for this
-  tribute has been judged. (R10, R11)
+  tribute was judged 2 days ago, and is judged again 3 days later. (R10, R11)
 - **A delay with exactly 3 days left.** The counter becomes 8. If the alert was given that
-  day, it is not given again 5 days later. If Materials were enough that day and are too few
-  when the counter is at 3 again, there is no alert at all. (R10; default, open question 9)
-- **A delay with 4 days left.** The counter becomes 9, and the alert is judged 6 days later.
-  (R10)
+  day, it is given again 5 days later if Materials are still too few. If they were enough that
+  day and are too few 5 days later, it is given then for the first time. If they were too few
+  and are now enough, it is not given again. (R10)
+- **A delay with 4 days left.** The counter becomes 9, and the alert is judged once, 6 days
+  later. (R10)
 - **A delay on the day of a payment, with 10 days left.** The counter becomes 15. It is the
   next tribute that is delayed, not the one just paid. (R4, R9)
 - **Materials too low on the day the tribute was first due.** After a delay nothing is taken
@@ -351,10 +364,10 @@ step 2.
   the amount does not grow. (R11, R12; default, open question 12)
 - **Two held payments in a row.** This takes two favours: the second hold can be called in
   only after the first held payment. Three tributes in a row then cost the same. (R12)
-- **Missing a delayed or held tribute.** It is a miss like any other. The three fields stay
+- **Missing a delayed or held tribute.** It is a miss like any other. The two fields stay
   as they were, and further calls are refused because the game is over. (R5)
 - **Starving while a delayed or held tribute is due.** As always, tribute is not handled, and
-  the three fields stay as they were. (R3)
+  the two fields stay as they were. (R3)
 
 ## How to test
 
@@ -379,9 +392,9 @@ days and amounts are read the same way. Compare whole strings.
 
 **T1 (R1).** `Balance.FIRST_TRIBUTE_DAYS` is 7, `FIRST_TRIBUTE_AMOUNT` 30,
 `TRIBUTE_INTERVAL` 10, `TRIBUTE_GROWTH` 10 and `TRIBUTE_DELAY_DAYS` 5. A new
-`ImperialTribute` has `days_until_due` 7, `amount` 30, and `failed`, `is_delayed`, `is_held`
-and `alert_passed` `false`. Change all six on one object, then make another: the new one has
-7, 30 and four times `false`.
+`ImperialTribute` has `days_until_due` 7, `amount` 30, and `failed`, `is_delayed` and
+`is_held` `false`. Change all five on one object, then make another: the new one has 7, 30 and
+three times `false`.
 
 **T2 (R2, R3).** On a new `ImperialTribute`, call `count_down()` seven times.
 `days_until_due` goes 6, 5, 4, 3, 2, 1, 0. `is_due()` is `false` after each of
@@ -598,27 +611,26 @@ generator with the same seed. In every row `game_over_cause()` is `FAMINE`, `fai
 
 ### Delay and hold
 
-"Fields" below are written as (`is_delayed`, `is_held`, `alert_passed`), with T for `true` and
-F for `false`.
+"Fields" below are written as (`is_delayed`, `is_held`), with T for `true` and F for `false`.
 
 **T17 (R11). `delay()`.** For each row, use a new `ImperialTribute`, set `days_until_due` and
 call `delay()` once.
 
 | `days_until_due` before | After | Fields after |
 |---|---|---|
-| 10 | 15 | (T, F, F) |
-| 5 | 10 | (T, F, F) |
-| 4 | 9 | (T, F, F) |
-| 3 | 8 | (T, F, T) |
-| 2 | 7 | (T, F, T) |
-| 1 | 6 | (T, F, T) |
+| 10 | 15 | (T, F) |
+| 5 | 10 | (T, F) |
+| 4 | 9 | (T, F) |
+| 3 | 8 | (T, F) |
+| 2 | 7 | (T, F) |
+| 1 | 6 | (T, F) |
 
 In every row `amount` is 30 and `failed` is `false`.
 
 **T18 (R12). `hold()`.** On a new `ImperialTribute`, call `hold()`. `days_until_due` is 7,
-`amount` 30, `failed` `false` and the fields are (F, T, F). Then take two new ones with
+`amount` 30, `failed` `false` and the fields are (F, T). Then take two new ones with
 `days_until_due` 3. Call `hold()` and `delay()` on one, and `delay()` and `hold()` on the
-other. Both have `days_until_due` 8, `amount` 30, `failed` `false` and fields (T, T, T).
+other. Both have `days_until_due` 8, `amount` 30, `failed` `false` and fields (T, T).
 
 **T19 (R4, R5, R7). Paid and missed with the fields set.** For each row, use a new
 `ImperialTribute` with `days_until_due` 0, `amount` 40 and the fields shown, and call
@@ -626,15 +638,13 @@ other. Both have `days_until_due` 8, `amount` 30, `failed` `false` and fields (T
 
 | Fields before | `amount` after 40 Materials | `amount` after 39 Materials |
 |---|---|---|
-| (F, F, F) | 50 | 40 |
-| (T, F, F) | 50 | 40 |
-| (T, F, T) | 50 | 40 |
-| (F, T, F) | 40 | 40 |
-| (T, T, F) | 40 | 40 |
-| (T, T, T) | 40 | 40 |
+| (F, F) | 50 | 40 |
+| (T, F) | 50 | 40 |
+| (F, T) | 40 | 40 |
+| (T, T) | 40 | 40 |
 
 - With 40 Materials it returns the paid line for day 18 and 40. Materials are 0,
-  `days_until_due` is 10, `failed` is `false` and the fields are (F, F, F).
+  `days_until_due` is 10, `failed` is `false` and the fields are (F, F).
 - With 39 Materials it returns the missed line for day 18. Materials are 39, `days_until_due`
   is 0, `failed` is `true` and the fields are as before.
 
@@ -642,22 +652,17 @@ Then take a new `ImperialTribute` and a stockpile with 200 Materials. Call `hold
 `handle` for days 8, 18 and 28. The paid lines name 30, 30 and 40. `amount` is 30, 40 and 50
 after them, and Materials are 170, 140 and 100.
 
-**T20 (R10). The alert with the fields set.** For each cell, use a new `ImperialTribute` with
-`amount` 30 and ask with 29 Materials.
-
-| Fields | `days_until_due` 3 | 8, 4 or 2 |
-|---|---|---|
-| (T, F, F), (F, T, F) or (T, T, F) | `true` | `false` |
-| (T, F, T) or (T, T, T) | `false` | `false` |
-
-With 30 Materials it is `false` in every cell. Asking changes nothing.
+**T20 (R10). The alert does not look at the fields.** For each of the fields (F, F), (T, F),
+(F, T) and (T, T), and each `days_until_due` of 8, 4, 3 and 2, use a new `ImperialTribute` with
+`amount` 30. With 29 Materials the alert is `true` at 3 and `false` at 8, 4 and 2, whatever the
+fields are. With 30 Materials it is `false` in every case. Asking changes nothing.
 
 **Calls in whole days.** T21 to T26 use the setup under "Whole-tick tests", with Materials 1000
 before each tick unless the test says otherwise. "A delay after Day 8" means
 `call_in_tribute_delay()` once the tick that makes it Day 8 has returned, and "a hold" is
 `call_in_tribute_hold()`. Before the first call, set `nobles_favours` to the number of calls
 that are to be accepted, or as the test says. Every call returns `true` unless the test says
-that it is refused. "Refused" means that it returns `false` and that `nobles_favours`, the six
+that it is refused. "Refused" means that it returns `false` and that `nobles_favours`, the five
 values of `tribute` and the size of `events_log` are as before. `rng.state` is the same before
 and after every call. The delay line and the hold line are:
 
@@ -671,13 +676,13 @@ make one delay and tick 42 times in all.
 
 | Delay after | `days_until_due` before the call | After the call | Fields after the call |
 |---|---|---|---|
-| Day 8 | 10 | 15 | (T, F, F) |
-| Day 14 | 4 | 9 | (T, F, F) |
-| Day 15 | 3 | 8 | (T, F, T) |
-| Day 17 | 1 | 6 | (T, F, T) |
+| Day 8 | 10 | 15 | (T, F) |
+| Day 14 | 4 | 9 | (T, F) |
+| Day 15 | 3 | 8 | (T, F) |
+| Day 17 | 1 | 6 | (T, F) |
 
 In every row `days_until_due` goes down by 1 a day from there and is 1 after Day 22, with
-`amount` 40. After Day 23 it is 10, `amount` is 50 and the fields are (F, F, F). After Day 43
+`amount` 40. After Day 23 it is 10, `amount` is 50 and the fields are (F, F). After Day 43
 it is 10 and `amount` is 70. The tribute lines are the paid line for day 8 and 30, the delay
 line for the day of the call, and the paid lines for day 23 and 40, day 33 and 50, and day 43
 and 60. Nothing is paid or missed on Day 18. At the end `rng.state` is the same as in a game
@@ -692,22 +697,26 @@ every row.
 |---|---|
 | Day 8 | 5, 20, 30 and 40 |
 | Day 14 | 5, 20, 30 and 40 |
-| Day 15 | 5, 15, 30 and 40 |
-| Day 17 | 5, 15, 30 and 40 |
-| Day 15, with Materials set to `tribute.amount` after the tick of Day 15 only | 5, 30 and 40 |
+| Day 15 | 5, 15, 20, 30 and 40 |
+| Day 17 | 5, 15, 20, 30 and 40 |
+| Day 15, with Materials set to `tribute.amount` after the tick of Day 15 only | 5, 20, 30 and 40 |
+| Day 15, with Materials set to `tribute.amount` after the tick of Day 20 only | 5, 15, 30 and 40 |
+
+So the alert for the 2nd tribute comes twice only when the delay was called in with 3 days or
+fewer left and Materials are short both times.
 
 The tribute lines are those of T21.
 
 **T23 (R4, R7, R12). A held payment and the ones after it.** Tick 37 times, with one hold: in
 one game after Day 8, in another after Day 17. After the call `days_until_due` and `amount`
 are as before it, 10 and 40 in the first game and 1 and 40 in the second, and the fields are
-(F, T, F). In both games:
+(F, T). In both games:
 
 | After Day | Paid that day | `days_until_due` | `amount` | Fields |
 |---|---|---|---|---|
-| 18 | 40 | 10 | 40 | (F, F, F) |
-| 28 | 40 | 10 | 50 | (F, F, F) |
-| 38 | 50 | 10 | 60 | (F, F, F) |
+| 18 | 40 | 10 | 40 | (F, F) |
+| 28 | 40 | 10 | 50 | (F, F) |
+| 38 | 50 | 10 | 60 | (F, F) |
 
 The tribute lines are the paid line for day 8 and 30, the hold line, and the three paid lines
 of the table. Do the first game again with Materials set to `tribute.amount` - 1 after each
@@ -717,13 +726,13 @@ tick: the alert is `true` after Days 5, 15, 25 and 35.
 
 | Calls | After the last call: `days_until_due` | Fields |
 |---|---|---|
-| after Day 8 a hold, then a delay | 15 | (T, T, F) |
-| after Day 8 a delay, then a hold | 15 | (T, T, F) |
-| after Day 15 a delay, after Day 20 a hold | 3 | (T, T, T) |
+| after Day 8 a hold, then a delay | 15 | (T, T) |
+| after Day 8 a delay, then a hold | 15 | (T, T) |
+| after Day 15 a delay, after Day 20 a hold | 3 | (T, T) |
 
 In every row `amount` is 40 after the calls and `nobles_favours` is 0. Payments are 40 on Day
 23, 40 on Day 33 and 50 on Day 43, and `amount` after them is 40, 50 and 60. After Day 23 the
-fields are (F, F, F). The tribute lines of the first row:
+fields are (F, F). The tribute lines of the first row:
 
 ```
 Day 8: Imperial tribute of 30 Materials paid.
@@ -775,9 +784,9 @@ tick until "Materials 0 from", and 0 before the tick that makes it that day and 
 
 | Calls | Materials 0 from | Missed on | Fields at the end |
 |---|---|---|---|
-| after Day 15 a delay, then a hold | Day 9 | Day 23 | (T, T, T) |
-| after Day 8 a delay | Day 23 | Day 23 | (T, F, F) |
-| after Day 8 a hold | Day 18 | Day 18 | (F, T, F) |
+| after Day 15 a delay, then a hold | Day 9 | Day 23 | (T, T) |
+| after Day 8 a delay | Day 23 | Day 23 | (T, F) |
+| after Day 8 a hold | Day 18 | Day 18 | (F, T) |
 
 In every row the day stays at the day of the miss, `days_until_due` is 0, `amount` is 40,
 `failed` is `true` and `game_over_cause()` is `TRIBUTE`. The tribute lines are the paid line for
@@ -785,8 +794,8 @@ day 8 and 30, the lines of the calls in order, and the missed line, which is the
 log.
 
 In the first row nothing is missed on Day 18. The alert, asked after each tick and before the
-calls, is `true` after Day 15 only. Start that row with `nobles_favours` 3: after Day 23 a delay
-and a hold are both refused and 1 favour is left.
+calls, is `true` after Days 15 and 20 only. Start that row with `nobles_favours` 3: after
+Day 23 a delay and a hold are both refused and 1 favour is left.
 
 **T27 (R4; `favours.md`, F2). `Court the Noble Houses` arrives once.** Tick 17 times with nobody
 assigned and no calls. For every seed,
@@ -814,9 +823,8 @@ Do it again with Materials 0 before each tick. For every seed the last line is t
 for day 8, and `has_task("nobles")` is `false`.
 
 **T28 (R3). Starving with a delayed and held tribute due.** As the first row of T15, but set
-`is_delayed`, `is_held` and `alert_passed` to `true` before the tick. After it
-`days_until_due` is 0, `amount` is 30, `failed` is `false`, the fields are (T, T, T),
-`game_over_cause()` is `FAMINE` and there are no tribute lines.
+`is_delayed` and `is_held` to `true` before the tick. After it `days_until_due` is 0,
+`amount` is 30, `failed` is `false`, the fields are (T, T), `game_over_cause()` is `FAMINE` and there are no tribute lines.
 
 ## Existing tests that must change
 
@@ -825,7 +833,7 @@ In `tests/test_imperial_tribute.gd`:
 | Method or constant | What changes |
 |---|---|
 | `test_t14_judged_when_the_tick_is_complete` | The only one that breaks. The log for seed 85 gains the two arrival lines of T14 above. Every number stays |
-| `test_t1_starting_values` | Still passes. Gains `TRIBUTE_DELAY_DAYS` and the three new fields |
+| `test_t1_starting_values` | Still passes. Gains `TRIBUTE_DELAY_DAYS` and the two new fields |
 
 The other methods pass unchanged: T2 to T6 and T12 run no whole day, and T8 to T11, T13, T15
 and T16 keep every expected value, because they look only at tribute lines or at the last line.
@@ -854,10 +862,11 @@ Each has a default, so none of them blocks the builder.
    decides whether to show the alert (`main-screen.md`).
 8. **What if `handle` is called again after a miss?** Only a test can do this.
    Default: it works as usual and `failed` stays `true`.
-9. **When is the alert judged for a delayed tribute?** Default: once. If the countdown had
-   already reached 3 when the delay was called in, the alert has been judged and is not judged
-   again. If not, it is judged when the countdown reaches 3 after the delay. So a player who had
-   enough on the first day at 3, delays, and falls short later is not warned.
+9. **Does the alert after a delay depend on the first one?** The owner has decided that the
+   alert is given again after a delay if Materials are still below the amount due. They have not
+   said what happens if Materials were enough the first time. Default: it makes no difference.
+   The alert is given whenever the countdown reaches 3 with too few Materials, so a player who
+   falls short only after the delay is alerted too.
 10. **From which day does the next countdown run after a delay?** Default: 10 days from the day
     of payment, as always. Every later tribute therefore comes 5 days later too.
 11. **Is the growth that a hold left out made up later?** Default: no. The amount goes on from
@@ -867,3 +876,5 @@ Each has a default, so none of them blocks the builder.
     `hold`, and they check nothing. `GameState` does.
 14. **Does a miss clear a delay or a hold?** Default: no. The game is over, so it makes no
     difference in play.
+15. **Is `alert_passed` kept?** It was planned to stop a second alert, which the owner now wants.
+    Default: no. The field, and the step of a delay that sets it, are left out.
