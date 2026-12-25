@@ -15,8 +15,13 @@ var riot_days: int = 0
 
 
 ## The daily check (rule H2): a new threat, or null if none forms. The order of
-## the draws is fixed, and a failed first draw is the only one made.
-static func form(rng: RandomNumberGenerator, hungry: bool) -> Threat:
+## the draws is fixed, and a failed first draw is the only one made. Active
+## informants only lengthen the warning. They do not change the draws.
+static func form(
+	rng: RandomNumberGenerator,
+	hungry: bool,
+	informants_active: bool = false,
+) -> Threat:
 	var chance := Balance.THREAT_CHANCE_HUNGRY if hungry else Balance.THREAT_CHANCE
 	if rng.randf() >= chance:
 		return null
@@ -33,6 +38,8 @@ static func form(rng: RandomNumberGenerator, hungry: bool) -> Threat:
 	threat.days_left = (
 		Balance.WARNING_DAYS_LARGE if threat.is_large else Balance.WARNING_DAYS_SMALL
 	)
+	if informants_active:
+		threat.days_left += Balance.INFORMANT_WARNING_DAYS
 	return threat
 
 

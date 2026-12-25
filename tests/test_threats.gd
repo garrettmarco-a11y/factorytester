@@ -1,5 +1,5 @@
 extends RefCounted
-## Tests T1 to T21 from hub/specs/threats.md.
+## Tests T1 to T22 from hub/specs/threats.md.
 ## Expected values are for today's numbers in Balance.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
@@ -110,6 +110,27 @@ func test_t2_form_every_kind_and_size() -> String:
 		var next := rng.randi_range(1, 1000)
 		if next != row[3]:
 			return "%s: expected next draw %d, got %d" % [label, row[3], next]
+	return ""
+
+
+func test_t22_form_with_informants() -> String:
+	# The same seeds as T2, with 6 days for a small threat and 7 for a large one.
+	for row: Array in FORMED:
+		var label := "T22 seed %d, hungry %s " % [row[1], row[0]]
+		var expected: Variant = null
+		if row[2] != null:
+			expected = [row[2][0], row[2][1], 7 if row[2][1] else 6, 0]
+		var rng := _rng(row[1])
+		var threat := Threat.form(rng, row[0], true)
+		var without := _rng(row[1])
+		Threat.form(without, row[0])
+		var error := _expect_all([
+			[label + "threat", _fields(threat), expected],
+			[label + "rng.state", rng.state, without.state],
+			[label + "Next", rng.randi_range(1, 1000), row[3]],
+		])
+		if error != "":
+			return error
 	return ""
 
 

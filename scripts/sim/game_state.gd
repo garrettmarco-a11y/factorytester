@@ -2,7 +2,7 @@ class_name GameState
 extends RefCounted
 ## The whole simulation. One call to advance_tick moves it forward by one day.
 ## Specs: hub/specs/daily-tick.md (G1 to G8), hub/specs/tasks.md (K3 to K5 and
-## K7 to K11) and hub/specs/threats.md (H1 to H9).
+## K7 to K11), hub/specs/threats.md (H1 to H9) and hub/specs/favours.md (F3 to F5).
 
 ## What ended the game. Only one cause can ever be set.
 enum GameOverCause { NONE, TRIBUTE, FAMINE }
@@ -15,14 +15,20 @@ var population := Population.new()
 var subordinates: Array[Subordinate] = []
 ## Active tasks, in the order they are worked.
 var tasks: Array[SimTask] = []
-## Finished plain tasks, in order of completion. A paying task stays in `tasks`
-## and starts again, and a finished response task is in neither list.
+## Finished plain tasks, in order of completion. A paying or granting task stays
+## in `tasks` and starts again, and a finished response task is in neither list.
 var completed_tasks: Array[SimTask] = []
 ## The one threat, or null for none. Between ticks, `tasks` holds a response task
 ## exactly when this is set.
 var threat: Threat = null
 ## Days of task work still to come on which paying tasks stand still.
 var frozen_days: int = 0
+## Days informants stay active, today included. They are active while it is above 0.
+var informant_days: int = 0
+## Favours banked with the soldiers of the garrison.
+var soldiers_favours: int = 0
+## Favours banked with the noble houses.
+var nobles_favours: int = 0
 ## Oldest line first. Lines are only ever added.
 var events_log: Array[String] = []
 var tribute := ImperialTribute.new()
@@ -40,7 +46,8 @@ func _init(p_rng: RandomNumberGenerator) -> void:
 ## Each task needs a different id. A duration of 0 or more makes the task
 ## duration-based and replaces required_progress. A payout_amount above 0 makes
 ## it a paying task, which needs a ResourceStockpile.ResourceType as payout_type.
-## A response task must have no payout and no duration.
+## A response task must have no payout and no duration. A grant other than NONE
+## makes it a granting task, which must have no payout and not be a response task.
 func add_task(
 	id: String,
 	name: String,
@@ -51,18 +58,29 @@ func add_task(
 	payout_type: int = -1,
 	payout_amount: int = 0,
 	is_response: bool = false,
+	grant: SimTask.Grant = SimTask.Grant.NONE,
 ) -> void:
 	tasks.append(SimTask.new(id, name, area, required_progress, description, duration_ticks,
-			payout_type, payout_amount, is_response))
+			payout_type, payout_amount, is_response, grant))
+
+
+## Whether a task with this id is in `tasks`. Does not look at `completed_tasks`.
+func has_task(id: String) -> bool:
+	for task in tasks:
+		if task.id == id:
+			return true
+	return false
 
 
 ## Returns false and changes nothing if either is unknown, if the subordinate is
 ## injured, if the task is complete, if the subordinate has another task and this
-## is not the response task, or if the task is plain and someone else is on it.
-## Paying tasks and the response task take any number of subordinates. A busy
-## subordinate is moved to the response task; the task they leave keeps its
-## progress and other workers.
-## Repeating an existing assignment returns true and changes nothing.
+## is not the response task, if the task wins favours and that faction's bank is
+## full, or if the task is plain and someone else is on it.
+## Paying tasks, granting tasks and the response task take any number of
+## subordinates. A busy subordinate is moved to the response task; the task they
+## leave keeps its progress and other workers.
+## Repeating an existing assignment returns true and changes nothing, unless the
+## bank is full.
 func assign_subordinate_to_task(subordinate_id: String, task_id: String) -> bool:
 	var subordinate := _find_subordinate(subordinate_id)
 	if subordinate == null or subordinate.is_injured:
@@ -73,8 +91,10 @@ func assign_subordinate_to_task(subordinate_id: String, task_id: String) -> bool
 	var is_busy_elsewhere := subordinate.current_task != "" and subordinate.current_task != task_id
 	if is_busy_elsewhere and not task.is_response:
 		return false
+	if _is_bank_full(task.grant):
+		return false
 	var already_assigned := task.assigned_subordinates.has(subordinate_id)
-	var is_shared := task.is_paying or task.is_response
+	var is_shared := task.is_paying or task.is_response or task.grant != SimTask.Grant.NONE
 	if not is_shared and not task.assigned_subordinates.is_empty() and not already_assigned:
 		return false
 	if is_busy_elsewhere:
@@ -107,6 +127,9 @@ func advance_tick() -> void:
 		return
 	day += 1
 	tribute.count_down()
+	# Before task work, which can set the full count again.
+	if informant_days > 0:
+		informant_days -= 1
 	for subordinate in subordinates:
 		subordinate.recover_one_day()
 	for task in tasks:
@@ -177,9 +200,9 @@ func _drop_missing_workers(task: SimTask) -> Array[Subordinate]:
 	return workers
 
 
-## Frees every worker. A paying task pays and goes back to 0. The others stay
-## complete: a plain one is listed as completed, and the response task ends the
-## threat.
+## Frees every worker. A paying task pays and goes back to 0, and a granting task
+## gives what it grants and goes back to 0. The others stay complete: a plain one
+## is listed as completed, and the response task ends the threat.
 func _finish_task(task: SimTask) -> void:
 	_free_workers(task)
 	var line := "Day %d: Task '%s' completed!" % [day, task.name]
@@ -187,11 +210,41 @@ func _finish_task(task: SimTask) -> void:
 		resources.add(task.payout_type, task.payout_amount)
 		task.progress = 0
 		line += " +%d %s." % [task.payout_amount, ResourceStockpile.type_name(task.payout_type)]
+	elif task.grant != SimTask.Grant.NONE:
+		task.progress = 0
+		line += " " + _give_grant(task)
 	elif not task.is_response:
 		completed_tasks.append(task)
 	events_log.append(line)
 	if task.is_response:
 		_end_threat()
+
+
+## Gives what a finished granting task grants. Returns the end of its log line.
+func _give_grant(task: SimTask) -> String:
+	match task.grant:
+		SimTask.Grant.INFORMANTS:
+			# Set, not added to.
+			informant_days = Balance.INFORMANT_DAYS
+			return "Informants are active for %s." % _days_text(informant_days)
+		SimTask.Grant.SOLDIERS_FAVOUR:
+			soldiers_favours += 1
+			return "+1 soldiers' favour."
+		SimTask.Grant.NOBLES_FAVOUR:
+			nobles_favours += 1
+			task.required_progress += Balance.NOBLES_PROGRESS_GROWTH
+			return "+1 nobles' favour."
+	return ""
+
+
+## Always false for a grant that is not a favour.
+func _is_bank_full(grant: SimTask.Grant) -> bool:
+	match grant:
+		SimTask.Grant.SOLDIERS_FAVOUR:
+			return soldiers_favours >= Balance.FAVOUR_LIMIT
+		SimTask.Grant.NOBLES_FAVOUR:
+			return nobles_favours >= Balance.FAVOUR_LIMIT
+	return false
 
 
 func _free_workers(task: SimTask) -> void:
@@ -220,9 +273,9 @@ func _end_threat() -> void:
 	threat = null
 
 
-## A paying task that was just finished is back at 0, so it stays. A finished
-## response task and tasks that required 0 progress are dropped here without ever
-## being listed as completed.
+## A paying or granting task that was just finished is back at 0, so it stays. A
+## finished response task and tasks that required 0 progress are dropped here
+## without ever being listed as completed.
 func _remove_complete_tasks() -> void:
 	var remaining: Array[SimTask] = []
 	for task in tasks:
@@ -251,7 +304,7 @@ func _advance_threat() -> void:
 
 func _check_for_threat() -> void:
 	# Today's meal has already set hungry_days, so "hungry" means today.
-	threat = Threat.form(rng, population.hungry_days > 0)
+	threat = Threat.form(rng, population.hungry_days > 0, informant_days > 0)
 	if threat == null:
 		return
 	events_log.append("Day %d: THREAT: A %s is forming. It strikes in %s."

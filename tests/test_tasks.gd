@@ -1,5 +1,6 @@
 extends RefCounted
-## The five prototype tests and T1 to T21 and T23 to T54 of hub/specs/tasks.md.
+## The five prototype tests and T1 to T21, T23 to T54, T56 to T61 and T64 of
+## hub/specs/tasks.md.
 ## T22 is checked by reading the code.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
@@ -202,6 +203,7 @@ func test_t1_defaults() -> String:
 		return "T1: expected one task, got %d" % state.tasks.size()
 	var task := state.tasks[0]
 	state.add_task("r", "R", SECURITY, 12, "Text", -1, -1, 0, true)
+	state.add_task("g", "G", INTELLIGENCE, 20, "Text", -1, -1, 0, false, SimTask.Grant.NOBLES_FAVOUR)
 	return _expect_all([
 		["T1 [id, name, area]", [task.id, task.name, task.area], ["t", "T", 1]],
 		["T1 progress", task.progress, 0],
@@ -212,7 +214,12 @@ func test_t1_defaults() -> String:
 		["T1 payout_type", task.payout_type, -1],
 		["T1 payout_amount", task.payout_amount, 0],
 		["T1 is_response", task.is_response, false],
-		["T1 is_response with all nine arguments", state.tasks[1].is_response, true],
+		["T1 grant", task.grant, SimTask.Grant.NONE],
+		["T1 is_response with nine arguments", state.tasks[1].is_response, true],
+		["T1 grant with nine arguments", state.tasks[1].grant, SimTask.Grant.NONE],
+		["T1 is_response with all ten arguments", state.tasks[2].is_response, false],
+		["T1 grant with all ten arguments", state.tasks[2].grant, SimTask.Grant.NOBLES_FAVOUR],
+		["T1 is_paying with all ten arguments", state.tasks[2].is_paying, false],
 		["T1 events_log", state.events_log.size(), 0],
 	])
 
@@ -237,15 +244,15 @@ func test_t3_starting_tasks() -> String:
 	for task in state.tasks:
 		actual.append([task.id, task.name, task.area, task.required_progress, task.duration_ticks,
 				task.payout_type, task.payout_amount, task.description, task.progress,
-				task.assigned_subordinates.duplicate(), task.is_response])
+				task.assigned_subordinates.duplicate(), task.is_response, task.grant])
 	return _expect_all([
 		["T3 tasks", actual, [
 			["quota", "Foundry Quota", 0, Balance.QUOTA_PROGRESS, -1, MATERIALS, Balance.QUOTA_PAYOUT,
-					"Run the foundries to add Materials to the stockpile", 0, [], false],
+					"Run the foundries to add Materials to the stockpile", 0, [], false, SimTask.Grant.NONE],
 			["harvest", "Hydroponics Harvest", 0, Balance.HARVEST_PROGRESS, -1, BIOLOGICS, Balance.HARVEST_PAYOUT,
-					"Bring in the hydroponics crop to add Biologics to the stockpile", 0, [], false],
+					"Bring in the hydroponics crop to add Biologics to the stockpile", 0, [], false, SimTask.Grant.NONE],
 			["audit", "Test Action: Administrative Audit", 2, 5, 5, -1, 0,
-					"Development test: completes after exactly five simulation ticks.", 0, [], false],
+					"Development test: completes after exactly five simulation ticks.", 0, [], false, SimTask.Grant.NONE],
 		]],
 		["T3 completed_tasks", state.completed_tasks.size(), 0],
 		["T3 events_log", state.events_log.size(), 0],
@@ -1498,4 +1505,304 @@ func test_k1_the_response_task_is_not_known_by_its_id() -> String:
 		["K1 busy agent to the response task", state.assign_subordinate_to_task("agent", "other"), true],
 		["K1 second to the response task", state.assign_subordinate_to_task("second", "other"), true],
 		["K1 work", _work(state), [[0, []], [0, []], [0, ["agent", "second"]]]],
+	])
+
+
+# The granting tasks.
+
+const INFORMANTS_DONE := "Day %d: Task 'Informant Network' completed! Informants are active for 15 days."
+const GARRISON_DONE := "Day %d: Task 'Court the Garrison' completed! +1 soldiers' favour."
+const NOBLES_DONE := "Day %d: Task 'Court the Noble Houses' completed! +1 nobles' favour."
+const SIX_TASKS := ["quota", "harvest", "audit", "informants", "garrison", "nobles"]
+
+
+## The spec's "Granting setup": places 3 informants, 4 garrison and 5 nobles.
+func _granting_state() -> GameState:
+	var state := _starting_list_state()
+	_add_second(state)
+	_add_third(state)
+	state.add_task("informants", "Informant Network", INTELLIGENCE, 10,
+			"Build a web of informants who warn of threats sooner",
+			-1, -1, 0, false, SimTask.Grant.INFORMANTS)
+	state.add_task("garrison", "Court the Garrison", INTELLIGENCE, 15,
+			"Win a favour from the soldiers of the garrison",
+			-1, -1, 0, false, SimTask.Grant.SOLDIERS_FAVOUR)
+	state.add_task("nobles", "Court the Noble Houses", INTELLIGENCE, 20,
+			"Win a favour from the noble houses",
+			-1, -1, 0, false, SimTask.Grant.NOBLES_FAVOUR)
+	state.rng.seed = 1
+	return state
+
+
+## The spec's "Banks": informant_days, soldiers_favours and nobles_favours.
+func _banks(state: GameState) -> Array:
+	return [state.informant_days, state.soldiers_favours, state.nobles_favours]
+
+
+func test_t56_one_two_and_three_workers() -> String:
+	var names := {"agent": "Test Administrator", "second": "Second Administrator",
+			"third": "Third Administrator"}
+	for place in [3, 4, 5]:
+		# Workers, rolls, progress, resources, Next.
+		for row: Array in [
+			[["agent"], [4], 4, [51, 28, 21], 52],
+			[["second", "agent"], [8, 1], 9, [52, 27, 20], 588],
+			[["third", "agent", "second"], [1, 1, 10], 12, [52, 28, 22], 586],
+		]:
+			var state := _granting_state()
+			state.subordinates[0].logistics = _pool([])
+			state.subordinates[0].security = _pool([])
+			var task := state.tasks[place]
+			var label := "T56 %s, %s " % [task.id, row[0]]
+			var error := _assign_all(state, row[0], task.id)
+			if error != "":
+				return label + error
+			state.advance_tick()
+			var finished: bool = task.id == "informants" and row[2] == 12
+			var lines := []
+			for i in row[0].size():
+				lines.append("Day 2: %s made %d progress on %s" % [names[row[0][i]], row[1][i], task.name])
+			if finished:
+				lines.append(INFORMANTS_DONE % 2)
+				error = _expect_freed(label, state, task)
+				if error != "":
+					return error
+			error = _expect_all([
+				[label + "log", Array(state.events_log), lines],
+				[label + "work", _work(state)[place], [0, []] if finished else [row[2], row[0]]],
+				[label + "banks", _banks(state), [15, 0, 0] if finished else [0, 0, 0]],
+				[label + "resources", _amounts(state), row[3]],
+				[label + "Next", _next(state), row[4]],
+			])
+			if error != "":
+				return error
+	return ""
+
+
+func test_t57_finished_with_a_worker_still_to_come() -> String:
+	# Place, completed line, banks, required_progress after.
+	for row: Array in [
+		[3, INFORMANTS_DONE, [15, 0, 0], 10],
+		[4, GARRISON_DONE, [0, 1, 0], 15],
+		[5, NOBLES_DONE, [0, 0, 1], 30],
+	]:
+		for below: int in [4, 2]:
+			for workers: Array in [["agent"], ["agent", "second"]]:
+				var state := _granting_state()
+				var task := state.tasks[row[0]]
+				task.progress = task.required_progress - below
+				var label := "T57 %s, %d below, %s " % [task.id, below, workers]
+				var error := _assign_all(state, workers, task.id)
+				if error != "":
+					return label + error
+				state.advance_tick()
+				error = _expect_freed(label, state, task)
+				if error != "":
+					return error
+				error = _expect_all([
+					[label + "log", Array(state.events_log), [
+						"Day 2: Test Administrator made 4 progress on %s" % task.name, row[1] % 2]],
+					[label + "banks", _banks(state), row[2]],
+					[label + "required_progress", task.required_progress, row[3]],
+					[label + "progress", task.progress, 0],
+					[label + "resources", _amounts(state), [51, 28, 21]],
+					[label + "tasks", _ids(state.tasks), SIX_TASKS],
+					[label + "completed_tasks", _ids(state.completed_tasks), []],
+					[label + "Next", _next(state), 52],
+					[label + "agent again", state.assign_subordinate_to_task("agent", task.id), true],
+				])
+				if error != "":
+					return error
+	return ""
+
+
+func test_t58_the_nobles_rising_price() -> String:
+	var state := _granting_state()
+	var nobles := state.tasks[5]
+	var lines := []
+	# Day, start, needs before, needs after.
+	for row: Array in [[2, 16, 20, 30], [3, 26, 30, 40], [4, 36, 40, 50]]:
+		var label := "T58 day %d " % row[0]
+		var error := _expect(label + "needs before", nobles.required_progress, row[2])
+		if error != "":
+			return error
+		nobles.progress = row[1]
+		error = _assign_all(state, ["agent"], "nobles")
+		if error != "":
+			return label + error
+		state.rng.seed = 1
+		state.advance_tick()
+		lines.append("Day %d: Test Administrator made 4 progress on Court the Noble Houses" % row[0])
+		lines.append(NOBLES_DONE % row[0])
+		error = _expect_all([
+			[label + "log", Array(state.events_log), lines],
+			[label + "progress", nobles.progress, 0],
+			[label + "needs after", nobles.required_progress, row[3]],
+			[label + "nobles_favours", state.nobles_favours, 1],
+		])
+		if error != "":
+			return error
+		state.nobles_favours = 0
+	nobles.progress = 15
+	return _expect("T58 percentage", nobles.completion_percentage, 30.0)
+
+
+func test_t59_a_full_bank() -> String:
+	# Task, its place, its bank, the other task.
+	for row: Array in [
+		["garrison", 4, "soldiers_favours", "nobles"],
+		["nobles", 5, "nobles_favours", "garrison"],
+	]:
+		var id: String = row[0]
+		var label := "T59 %s " % id
+		var state := _granting_state()
+		state.set(row[2], 2)
+		var before := _snapshot(state)
+		for who: String in ["agent", "second", "third"]:
+			var refused := _expect_all([
+				[label + "full, " + who, state.assign_subordinate_to_task(who, id), false],
+				[label + "state after " + who, _snapshot(state), before],
+			])
+			if refused != "":
+				return refused
+		var error := _assign_all(state, ["agent", "second"], row[3])
+		if error != "":
+			return label + error
+		state.set(row[2], 1)
+		error = _expect_all([
+			[label + "bank at 1, third", state.assign_subordinate_to_task("third", id), true],
+			[label + "bank at 1, busy agent", state.assign_subordinate_to_task("agent", id), false],
+		])
+		if error != "":
+			return error
+
+		state = _granting_state()
+		state.set(row[2], 1)
+		state.subordinates[0].injured_days = 1
+		error = _expect_all([
+			[label + "injured agent", state.assign_subordinate_to_task("agent", id), false],
+			[label + "second", state.assign_subordinate_to_task("second", id), true],
+		])
+		if error != "":
+			return error
+
+		state = _granting_state()
+		state.set(row[2], 1)
+		var task := state.tasks[row[1]]
+		task.progress = task.required_progress - 4
+		error = _assign_all(state, ["agent"], id)
+		if error != "":
+			return label + error
+		state.advance_tick()
+		error = _expect_all([
+			[label + "bank after the tick", state.get(row[2]), 2],
+			[label + "workers after the tick", task.assigned_subordinates, []],
+			[label + "agent after the tick", state.assign_subordinate_to_task("agent", id), false],
+			[label + "second after the tick", state.assign_subordinate_to_task("second", id), false],
+			[label + "agent to informants", state.assign_subordinate_to_task("agent", "informants"), true],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+## K7: check 5 refuses everyone, and the tick does not look at the bank. Only a
+## test can fill the bank with somebody on the task.
+func test_a_full_bank_with_somebody_on_the_task() -> String:
+	var state := _granting_state()
+	var error := _assign_all(state, ["agent"], "garrison")
+	if error != "":
+		return "Full bank: " + error
+	state.soldiers_favours = 2
+	var before := _snapshot(state)
+	error = _expect_all([
+		["Full bank, repeated", state.assign_subordinate_to_task("agent", "garrison"), false],
+		["Full bank, state after", _snapshot(state), before],
+	])
+	if error != "":
+		return error
+	state.advance_tick()
+	return _expect("Full bank, work", _work(state)[4], [4, ["agent"]])
+
+
+func test_t60_informant_network_while_informants_are_active() -> String:
+	var state := _granting_state()
+	state.informant_days = 5
+	state.tasks[3].progress = 6
+	var error := _assign_all(state, ["agent"], "informants")
+	if error != "":
+		return "T60: " + error
+	var seen := []
+	for i in 2:
+		state.advance_tick()
+		seen.append(state.informant_days)
+	return _expect_all([
+		["T60 informant_days", seen, [15, 14]],
+		["T60 roll", state.events_log[0], "Day 2: Test Administrator made 4 progress on Informant Network"],
+	])
+
+
+func test_t61_a_frozen_day() -> String:
+	for on_quota: Array in [["agent"], []]:
+		var state := _granting_state()
+		var label := "T61 quota %s " % [on_quota]
+		state.frozen_days = 1
+		state.tasks[0].progress = 7
+		for pair: Array in [[["second"], "garrison"], [["third"], "informants"], [on_quota, "quota"]]:
+			var refused := _assign_all(state, pair[0], pair[1])
+			if refused != "":
+				return label + refused
+		state.advance_tick()
+		var error := _expect_all([
+			[label + "log", Array(state.events_log), [
+				"Day 2: Third Administrator made 1 progress on Informant Network",
+				"Day 2: Second Administrator made 9 progress on Court the Garrison",
+			]],
+			[label + "work", _work(state),
+					[[7, on_quota], [0, []], [0, []], [1, ["third"]], [9, ["second"]], [0, []]]],
+			[label + "frozen_days", state.frozen_days, 0],
+			[label + "resources", _amounts(state), [52, 27, 20]],
+			[label + "Next", _next(state), 588],
+		])
+		if error != "":
+			return error
+
+	var state := _granting_state()
+	state.frozen_days = 1
+	state.tasks[5].progress = 16
+	var error := _assign_all(state, ["agent"], "nobles")
+	if error != "":
+		return "T61 nobles: " + error
+	state.advance_tick()
+	return _expect_all([
+		["T61 nobles log", Array(state.events_log), [
+			"Day 2: Test Administrator made 4 progress on Court the Noble Houses", NOBLES_DONE % 2]],
+		["T61 nobles banks", _banks(state), [0, 0, 1]],
+		["T61 nobles Next", _next(state), 52],
+	])
+
+
+func test_t64_two_granting_tasks_on_the_same_day() -> String:
+	var state := _granting_state()
+	state.tasks[3].progress = 6
+	state.tasks[4].progress = 6
+	var error := _assign_all(state, ["second"], "garrison")
+	if error == "":
+		error = _assign_all(state, ["agent"], "informants")
+	if error != "":
+		return "T64: " + error
+	state.advance_tick()
+	return _expect_all([
+		["T64 log", Array(state.events_log), [
+			"Day 2: Test Administrator made 4 progress on Informant Network",
+			INFORMANTS_DONE % 2,
+			"Day 2: Second Administrator made 9 progress on Court the Garrison",
+			GARRISON_DONE % 2,
+		]],
+		["T64 banks", _banks(state), [15, 1, 0]],
+		["T64 tasks", _ids(state.tasks), SIX_TASKS],
+		["T64 work", _work(state), [[0, []], [0, []], [0, []], [0, []], [0, []], [0, []]]],
+		["T64 current tasks", _current_tasks(state), ["", "", ""]],
+		["T64 resources", _amounts(state), [52, 27, 20]],
+		["T64 Next", _next(state), 588],
 	])
