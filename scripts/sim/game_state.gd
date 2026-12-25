@@ -1,8 +1,9 @@
 class_name GameState
 extends RefCounted
 ## The whole simulation. One call to advance_tick moves it forward by one day.
+## Between days the player can assign subordinates and call in favours.
 ## Specs: hub/specs/daily-tick.md (G1 to G8), hub/specs/tasks.md (K3 to K5 and
-## K7 to K11), hub/specs/threats.md (H1 to H9) and hub/specs/favours.md (F3 to F5).
+## K7 to K11), hub/specs/threats.md (H1 to H9) and hub/specs/favours.md (F1 to F9).
 
 ## What ended the game. Only one cause can ever be set.
 enum GameOverCause { NONE, TRIBUTE, FAMINE }
@@ -119,9 +120,70 @@ func is_game_over() -> bool:
 	return game_over_cause() != GameOverCause.NONE
 
 
+## Whether call_in_garrison() would be accepted. A riot that has broken out counts
+## as a threat.
+func can_call_in_garrison() -> bool:
+	return not is_game_over() and soldiers_favours > 0 and threat != null
+
+
+## Uses a soldiers' favour to make progress on the response task. If that finishes
+## it, the threat ends at once, not in the next tick. Returns false and changes
+## nothing if it cannot be called in. Makes no draws.
+func call_in_garrison() -> bool:
+	if not can_call_in_garrison():
+		return false
+	soldiers_favours -= 1
+	var task := _find_response_task()
+	# The full amount, even if the cap cuts it short.
+	events_log.append("Day %d: A soldiers' favour was called in. The garrison made %d progress on %s."
+			% [day, Balance.GARRISON_RESPONSE, task.name])
+	task.progress = mini(task.required_progress, task.progress + Balance.GARRISON_RESPONSE)
+	if task.is_complete:
+		_finish_task(task)
+		_remove_response_task()
+		_add_garrison_task()
+	return true
+
+
+## Whether call_in_tribute_delay() would be accepted. Each tribute can be delayed
+## only once.
+func can_call_in_tribute_delay() -> bool:
+	return not is_game_over() and nobles_favours > 0 and not tribute.is_delayed
+
+
+## Uses a nobles' favour to put the tribute off. Returns false and changes nothing
+## if it cannot be called in. Makes no draws.
+func call_in_tribute_delay() -> bool:
+	if not can_call_in_tribute_delay():
+		return false
+	nobles_favours -= 1
+	tribute.delay()
+	events_log.append("Day %d: A nobles' favour was called in. The tribute is due %s later."
+			% [day, _days_text(Balance.TRIBUTE_DELAY_DAYS)])
+	return true
+
+
+## Whether call_in_tribute_hold() would be accepted. Only one hold can wait at a
+## time.
+func can_call_in_tribute_hold() -> bool:
+	return not is_game_over() and nobles_favours > 0 and not tribute.is_held
+
+
+## Uses a nobles' favour to keep the next payment from raising the amount. Returns
+## false and changes nothing if it cannot be called in. Makes no draws.
+func call_in_tribute_hold() -> bool:
+	if not can_call_in_tribute_hold():
+		return false
+	nobles_favours -= 1
+	tribute.hold()
+	events_log.append("Day %d: A nobles' favour was called in. The next tribute paid will not make the amount grow."
+			% day)
+	return true
+
+
 ## One day. The order of the steps is fixed by rule G4: it decides the order of
-## the draws and of the log lines. A famine or a failed tribute ends the day at
-## once. Does nothing once the game is over.
+## the draws, of the log lines and of the tasks that arrive. A famine or a failed
+## tribute ends the day at once. Does nothing once the game is over.
 func advance_tick() -> void:
 	if is_game_over():
 		return
@@ -132,9 +194,12 @@ func advance_tick() -> void:
 		informant_days -= 1
 	for subordinate in subordinates:
 		subordinate.recover_one_day()
+	var had_threat := threat != null
 	for task in tasks:
 		_work_task(task)
 	_remove_complete_tasks()
+	if had_threat and threat == null:
+		_add_garrison_task()
 	# After all the work, so that the whole day was frozen.
 	if frozen_days > 0:
 		frozen_days -= 1
@@ -147,6 +212,7 @@ func advance_tick() -> void:
 		events_log.append(tribute.handle(resources, day))
 		if is_game_over():
 			return
+		_add_nobles_task()
 	# Writes its own log line.
 	_random_events.check(rng, day, resources, events_log)
 
@@ -160,6 +226,40 @@ func _add_starting_tasks() -> void:
 			ResourceStockpile.ResourceType.BIOLOGICS, Balance.HARVEST_PAYOUT)
 	add_task("audit", "Test Action: Administrative Audit", Subordinate.GovernanceArea.INTELLIGENCE, 5,
 			"Development test: completes after exactly five simulation ticks.", 5)
+
+
+## Arrives when a threat forms.
+func _add_informants_task() -> void:
+	_add_granting_task("informants", "Informant Network", Balance.INFORMANT_PROGRESS,
+			"Build a web of informants who warn of threats sooner", SimTask.Grant.INFORMANTS)
+
+
+## Arrives when a threat is over, however it ended.
+func _add_garrison_task() -> void:
+	_add_granting_task("garrison", "Court the Garrison", Balance.GARRISON_PROGRESS,
+			"Win a favour from the soldiers of the garrison", SimTask.Grant.SOLDIERS_FAVOUR)
+
+
+## Arrives when a tribute is paid.
+func _add_nobles_task() -> void:
+	_add_granting_task("nobles", "Court the Noble Houses", Balance.NOBLES_PROGRESS,
+			"Win a favour from the noble houses", SimTask.Grant.NOBLES_FAVOUR)
+
+
+## Adds the task and logs its arrival (rule F2). Does nothing if it is already
+## there, so each one arrives only once. Never call it while looping over `tasks`.
+func _add_granting_task(
+	id: String,
+	name: String,
+	required_progress: int,
+	description: String,
+	grant: SimTask.Grant,
+) -> void:
+	if has_task(id):
+		return
+	add_task(id, name, Subordinate.GovernanceArea.INTELLIGENCE, required_progress, description,
+			-1, -1, 0, false, grant)
+	events_log.append("Day %d: NEW TASK: %s is now available." % [day, name])
 
 
 ## One day of work on this task. Its workers take turns in the order they were
@@ -310,6 +410,7 @@ func _check_for_threat() -> void:
 	events_log.append("Day %d: THREAT: A %s is forming. It strikes in %s."
 			% [day, threat.full_name(), _days_text(threat.days_left)])
 	_add_response_task()
+	_add_informants_task()
 
 
 func _add_response_task() -> void:
@@ -339,7 +440,12 @@ func _strike_with_raid() -> void:
 	var taken := resources.take_up_to(type, most)
 	_log_threat("struck and took %d %s." % [taken, ResourceStockpile.type_name(type)])
 	threat = null
+	_remove_response_task()
+	_add_garrison_task()
 
+
+## Frees everyone still on it. It is not listed as completed.
+func _remove_response_task() -> void:
 	var remaining: Array[SimTask] = []
 	for task in tasks:
 		if task.is_response:
@@ -399,6 +505,14 @@ func _find_subordinate(id: String) -> Subordinate:
 	for subordinate in subordinates:
 		if subordinate.id == id:
 			return subordinate
+	return null
+
+
+## The one response task, or null if there is no threat.
+func _find_response_task() -> SimTask:
+	for task in tasks:
+		if task.is_response:
+			return task
 	return null
 
 

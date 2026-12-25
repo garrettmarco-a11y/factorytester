@@ -185,10 +185,12 @@ func test_t7_inside_a_day() -> String:
 		# A threat forms on the same day.
 		[189, [52, 28, 25], [
 			"Day 2: THREAT: A small riot is forming. It strikes in 3 days.",
+			"Day 2: NEW TASK: Informant Network is now available.",
 			"Day 2: Asteroid mining yields extra minerals!",
 		], 311],
 		[551, [52, 27, 27], [
 			"Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.",
+			"Day 2: NEW TASK: Informant Network is now available.",
 			"Day 2: Asteroid mining yields extra minerals!",
 		], 107],
 	]
