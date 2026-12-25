@@ -103,6 +103,9 @@ ok_button_text = "Yes"
 dialog_text = "Are you sure you want to start a new game?"
 cancel_button_text = "No"
 
+[connection signal="delay_pressed" from="Margin/Rows/TopRow/StatusPanel" to="." method="_on_status_panel_delay_pressed"]
+[connection signal="garrison_pressed" from="Margin/Rows/TopRow/StatusPanel" to="." method="_on_status_panel_garrison_pressed"]
+[connection signal="hold_pressed" from="Margin/Rows/TopRow/StatusPanel" to="." method="_on_status_panel_hold_pressed"]
 [connection signal="new_game_pressed" from="Margin/Rows/TopRow/ClockPanel" to="." method="_on_clock_panel_new_game_pressed"]
 [connection signal="play_pause_pressed" from="Margin/Rows/TopRow/ClockPanel" to="." method="_on_clock_panel_play_pause_pressed"]
 [connection signal="speed_pressed" from="Margin/Rows/TopRow/ClockPanel" to="." method="_on_clock_panel_speed_pressed"]

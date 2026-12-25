@@ -1,6 +1,6 @@
 extends RefCounted
-## Tests T24 to T28, T30 to T35, T38 to T44 and T49 to T54 from hub/specs/main-screen.md,
-## under "Main screen" (rules M1, M3, M5, M9 and M11 to M16).
+## Tests T24 to T28, T30 to T35, T38 to T44, T49 to T54 and T60 to T66 from
+## hub/specs/main-screen.md, under "Main screen" (rules M1, M3, M5, M9 and M11 to M17).
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const MAIN := preload("res://scenes/main.tscn")
@@ -36,7 +36,11 @@ const ALERT_19_OF_40 := ["Low Materials",
 const ALERT_39_OF_40 := ["Low Materials",
 	"The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 39."]
 
-## The lines of the status panel, from top to bottom.
+const ALERT_33_OF_40 := ["Low Materials",
+	"The Imperial tribute is due in 3 days. It needs 40 Materials, and you have 33."]
+
+## The first seven lines of the status panel, from top to bottom. The last three are
+## in _favour_part.
 const STATUS_LABELS := ["%DayLabel", "%TributeLabel", "%PopulationLabel", "%FoodLabel", "%HungerLabel",
 	"%ThreatLabel", "%FreezeLabel"]
 ## The population and food lines, which never change in these tests.
@@ -46,6 +50,14 @@ const HUNGER_2 := "[!] Hungry Days in a Row: 2 of 3"
 const HUNGER_3 := "[!] Hungry Days in a Row: 3 of 3"
 
 const FROZEN := "[!] Work Frozen: paying tasks will not advance on the next day"
+
+## What _favour_part says of a button. DISABLED and ENABLED both mean that it is shown.
+const HIDDEN := "hidden"
+const DISABLED := "disabled"
+const ENABLED := "enabled"
+const EMPTY_FAVOUR_PART := ["", "", "", HIDDEN, HIDDEN, HIDDEN]
+## Once Informant Network has arrived, and nothing else.
+const INFORMANTS_ONLY := ["Informants: not active", "", "", HIDDEN, HIDDEN, HIDDEN]
 
 ## What _clock_controls gives in each state.
 const SLOW_PAUSED := ["Play", "Speed: Slow (paused)", true, false, false]
@@ -117,10 +129,28 @@ func _hunger(screen: Control) -> String:
 	return _panel_node(screen, "%StatusPanel", "%HungerLabel").text
 
 
-## All seven status lines.
+## The first seven status lines.
 func _status(screen: Control) -> Array:
 	return STATUS_LABELS.map(
 		func(label: String) -> String: return _panel_node(screen, "%StatusPanel", label).text)
+
+
+## The texts of the informants, soldiers and nobles lines, and then whether the
+## garrison, delay and hold buttons are HIDDEN, DISABLED or ENABLED.
+func _favour_part(screen: Control) -> Array:
+	var part := ["%InformantsLabel", "%SoldiersLabel", "%NoblesLabel"].map(
+		func(label: String) -> String: return _panel_node(screen, "%StatusPanel", label).text)
+	for path in ["%GarrisonButton", "%DelayButton", "%HoldButton"]:
+		var button: Button = _panel_node(screen, "%StatusPanel", path)
+		if not button.visible:
+			part.append(HIDDEN)
+		else:
+			part.append(DISABLED if button.disabled else ENABLED)
+	return part
+
+
+func _press_favour(screen: Control, button: String) -> void:
+	_panel_node(screen, "%StatusPanel", button).pressed.emit()
 
 
 func _resources(screen: Control) -> Array:
@@ -211,6 +241,7 @@ func test_t24_launch() -> String:
 		_expect("T24 tribute", _tribute(screen), "Imperial Tribute Due: 7 days (30 Materials)"),
 		_expect("T24 population, food, hunger, threat and freeze", _status(screen).slice(2),
 			POPULATION_LINES + ["", "", ""]),
+		_expect("T24 favour part", _favour_part(screen), EMPTY_FAVOUR_PART),
 		_expect("T24 clock controls", _clock_controls(screen),
 			["Play", "Speed: Slow (paused)", true, false, false]),
 		_expect("T24 resources", _resources(screen),
@@ -669,12 +700,13 @@ func _threat(game: GameState) -> Array:
 ## Everything a blocked press could wrongly change, as one value.
 func _blocked_state(screen: Control) -> Array:
 	var game: GameState = screen.game
-	return [_status(screen), _resources(screen), _log_text(screen),
+	return [_status(screen), _favour_part(screen), _resources(screen), _log_text(screen),
 		_entries(screen, "%SubordinatesTab"), _entries(screen, "%TasksTab"),
 		_clock_controls(screen), _other_buttons(screen),
 		game.day, game.resources.materials, game.resources.biologics, game.resources.minerals,
 		game.population.size, game.population.hungry_days, game.population.starved,
-		_threat(game), game.frozen_days,
+		_threat(game), game.frozen_days, game.informant_days, game.soldiers_favours,
+		game.nobles_favours, game.tribute.days_until_due, game.tribute.is_delayed, game.tribute.is_held,
 		game.subordinates.map(func(each: Subordinate) -> int: return each.injured_days),
 		game.events_log.duplicate(), game.rng.state, screen.clock.speed, screen.clock.running,
 		_message(screen)]
@@ -692,9 +724,11 @@ func _press_blocked_buttons(screen: Control, errors: Array) -> void:
 	_clear_message(screen)
 	var before := _blocked_state(screen)
 	for button in ["%PlayPauseButton", "%SlowButton", "%NormalButton", "%FastButton",
-			"%TickButton", "%AssignButton"]:
+			"%TickButton", "%AssignButton", "%GarrisonButton", "%DelayButton", "%HoldButton"]:
 		if button == "%AssignButton":
 			_panel_node(screen, "%TasksTab", button).pressed.emit()
+		elif button in ["%GarrisonButton", "%DelayButton", "%HoldButton"]:
+			_press_favour(screen, button)
 		else:
 			_press(screen, button)
 		# Before any time passes, as a pause could hide a clock that had started.
@@ -998,6 +1032,8 @@ func test_t40_game_over_by_famine() -> String:
 		_expect("T40 status", _status(screen),
 			["Day 16", "[!] Imperial Tribute Due: 2 days (40 Materials)"] + POPULATION_LINES
 				+ [HUNGER_3, "", ""]),
+		_expect("T40 favour part", _favour_part(screen),
+			["", "", "Nobles' Favours: 0 of 2", HIDDEN, DISABLED, DISABLED]),
 		_expect("T40 other buttons", _other_buttons(screen), [true, true, true, false]),
 		_expect("T40 tasks", _entries(screen, "%TasksTab"), _tasks_and_later(screen, ["nobles"])),
 		_expect("T40 log", _log_text(screen), "\n".join([
@@ -1034,6 +1070,7 @@ func test_t41_blocked_controls_and_new_game_after_famine() -> String:
 	errors.append_array([
 		_expect("T41 Yes, status", _status(screen),
 			["Day 1", "Imperial Tribute Due: 7 days (30 Materials)"] + POPULATION_LINES + ["", "", ""]),
+		_expect("T41 Yes, favour part", _favour_part(screen), EMPTY_FAVOUR_PART),
 		_expect("T41 Yes, resources", _resources(screen), _resource_texts(50, 30, 20)),
 		_expect("T41 Yes, log", _log_text(screen), ""),
 		_expect("T41 Yes, tasks", _entries(screen, "%TasksTab"), _new_tasks(screen)),
@@ -1231,6 +1268,7 @@ func test_t49_a_threat_forms() -> String:
 			_expect(label + ", day", _day(screen), "Day 2"),
 			_expect(label + ", threat and freeze lines", _threat_and_freeze(screen),
 				["[!] Threat: %s, strikes in %d days" % [row[1], row[2]], ""]),
+			_expect(label + ", favour part", _favour_part(screen), INFORMANTS_ONLY),
 			_expect(label + ", tasks", _entries(screen, "%TasksTab"), tasks),
 			_expect(label + ", task box", _task_box(screen), [5, -1, ""]),
 			_expect(label + ", resources", _resources(screen), _resource_texts.callv(row[5])),
@@ -1432,7 +1470,7 @@ func _check_refusal(screen: Control, subordinate: String, task: String, text: St
 	var before := _blocked_state(screen)
 	before[-1] = ["Assignment Failed", text]
 	_panel_node(screen, "%TasksTab", "%AssignButton").pressed.emit()
-	return _expect("T52 " + label, _blocked_state(screen), before)
+	return _expect("Refusal, " + label, _blocked_state(screen), before)
 
 
 func test_t52_a_riot() -> String:
@@ -1516,6 +1554,7 @@ func test_t53_game_over_with_a_riot_then_new_game() -> String:
 		_expect("T53 status", _status(screen),
 			["Day 6", "[!] Imperial Tribute Due: 0 days (30 Materials)"] + POPULATION_LINES
 				+ ["", "[!] Threat: small riot, has lasted 2 days", FROZEN]),
+		_expect("T53 favour part", _favour_part(screen), INFORMANTS_ONLY),
 		_expect("T53 message", _message(screen), GAME_OVER),
 		_expect("T53 response task", _work_on(screen, response),
 			["5/12 (41.7%)", "Assigned to: Strategos Korrath"]),
@@ -1542,6 +1581,7 @@ func test_t53_game_over_with_a_riot_then_new_game() -> String:
 	errors.append_array([
 		_expect("T53 Yes, status", _status(screen),
 			["Day 1", "Imperial Tribute Due: 7 days (30 Materials)"] + POPULATION_LINES + ["", "", ""]),
+		_expect("T53 Yes, favour part", _favour_part(screen), EMPTY_FAVOUR_PART),
 		_expect("T53 Yes, resources", _resources(screen), _resource_texts(50, 30, 20)),
 		_expect("T53 Yes, log", _log_text(screen), ""),
 		_expect("T53 Yes, no message", _message(screen), NO_MESSAGE),
@@ -1599,3 +1639,563 @@ func test_m9_injured_and_the_task_is_gone() -> String:
 		["Assignment Failed", "Administrator Vex is injured and cannot be assigned for 1 day"])
 	screen.free()
 	return error
+
+
+## Every task with a grant gives the ordinary refusal unless its own bank is full.
+func test_m9_a_full_bank_only_words_its_own_task() -> String:
+	var screen := _new_screen()
+	var errors := []
+	for id in ["informants", "garrison", "nobles"]:
+		_add_later_task(screen.game, id)
+	screen.game.soldiers_favours = 2
+	screen.game.nobles_favours = 1
+	errors.append(_expect("M9 Vex to the quota", _assign_names(screen, "Administrator Vex", "Foundry Quota"),
+		VEX_ASSIGNED))
+	for task in ["Informant Network", "Court the Noble Houses", "Hydroponics Harvest"]:
+		errors.append(_check_refusal(screen, "Administrator Vex", task, REFUSED[1]))
+	screen.free()
+	return _first_error(errors)
+
+
+## Adds one of the three later tasks, with the values in favours.md, F1.
+func _add_later_task(game: GameState, id: String) -> void:
+	var intelligence := Subordinate.GovernanceArea.INTELLIGENCE
+	match id:
+		"informants":
+			game.add_task(id, "Informant Network", intelligence, Balance.INFORMANT_PROGRESS,
+					"Build a web of informants who warn of threats sooner",
+					-1, -1, 0, false, SimTask.Grant.INFORMANTS)
+		"garrison":
+			game.add_task(id, "Court the Garrison", intelligence, Balance.GARRISON_PROGRESS,
+					"Win a favour from the soldiers of the garrison",
+					-1, -1, 0, false, SimTask.Grant.SOLDIERS_FAVOUR)
+		"nobles":
+			game.add_task(id, "Court the Noble Houses", intelligence, Balance.NOBLES_PROGRESS,
+					"Win a favour from the noble houses",
+					-1, -1, 0, false, SimTask.Grant.NOBLES_FAVOUR)
+
+
+## M17: a refused press refreshes nothing, so texts changed by hand stay.
+func test_m17_a_refused_press_refreshes_nothing() -> String:
+	var screen := _new_screen()
+	var errors := []
+	_clear_message(screen)
+	var day: Label = _panel_node(screen, "%StatusPanel", "%DayLabel")
+	day.text = "untouched"
+	var before := _blocked_state(screen)
+	for button in ["%GarrisonButton", "%DelayButton", "%HoldButton"]:
+		_press_favour(screen, button)
+		errors.append(_expect("M17 refused " + button, _blocked_state(screen), before))
+	screen.free()
+	return _first_error(errors)
+
+
+const VEX := "Administrator Vex"
+const KORRATH := "Strategos Korrath"
+const ILLYANA := "Courtier Illyana"
+const INFORMANTS_TASK := "Informant Network"
+const GARRISON_TASK := "Court the Garrison"
+const NOBLES_TASK := "Court the Noble Houses"
+const RIOT_TASK := "Put Down the Riot"
+const ALL_THREE := "Assigned to: Administrator Vex, Strategos Korrath, Courtier Illyana"
+
+const T60_BANDITS := "[!] Threat: small outland bandit raid, strikes in "
+const T60_RIOT := "[!] Threat: small riot, strikes in 6 days"
+## The rows of T60 from Day 2: threat line, favour part, resources.
+const T60_ROWS := [
+	[T60_BANDITS + "3 days", INFORMANTS_ONLY, [103, 997, 22]],
+	[T60_BANDITS + "2 days", ["Informants: active for 15 days", "", "", HIDDEN, HIDDEN, HIDDEN],
+		[104, 994, 22]],
+	[T60_BANDITS + "1 day", ["Informants: active for 14 days", "", "", HIDDEN, HIDDEN, HIDDEN],
+		[105, 991, 22]],
+	["", ["Informants: active for 13 days", "Soldiers' Favours: 0 of 2", "", DISABLED, HIDDEN, HIDDEN],
+		[91, 989, 24]],
+	["", ["Informants: active for 12 days", "Soldiers' Favours: 0 of 2", "", DISABLED, HIDDEN, HIDDEN],
+		[93, 987, 26]],
+	["", ["Informants: active for 11 days", "Soldiers' Favours: 1 of 2", "", DISABLED, HIDDEN, HIDDEN],
+		[94, 985, 26]],
+	["", ["Informants: active for 10 days", "Soldiers' Favours: 1 of 2", "Nobles' Favours: 0 of 2",
+		DISABLED, DISABLED, DISABLED], [66, 983, 26]],
+	["", ["Informants: active for 9 days", "Soldiers' Favours: 1 of 2", "Nobles' Favours: 0 of 2",
+		DISABLED, DISABLED, DISABLED], [68, 980, 27]],
+	[T60_RIOT, DAY_10_FAVOUR_PART, [69, 977, 31]],
+]
+const DAY_10_FAVOUR_PART := ["Informants: active for 8 days", "Soldiers' Favours: 1 of 2",
+	"Nobles' Favours: 1 of 2", ENABLED, ENABLED, ENABLED]
+## The entries of T60 after those of T17, by day: task, progress, "Assigned to" line.
+const T60_ENTRIES := {
+	2: [["Stop the Bandit Raid", "0/12 (0.0%)", ""], [INFORMANTS_TASK, "0/10 (0.0%)", ""]],
+	3: [["Stop the Bandit Raid", "0/12 (0.0%)", ""], [INFORMANTS_TASK, "0/10 (0.0%)", ""]],
+	4: [["Stop the Bandit Raid", "0/12 (0.0%)", ""], [INFORMANTS_TASK, "0/10 (0.0%)", ""]],
+	5: [[INFORMANTS_TASK, "0/10 (0.0%)", ""], [GARRISON_TASK, "0/15 (0.0%)", ""]],
+	6: [[INFORMANTS_TASK, "0/10 (0.0%)", ""], [GARRISON_TASK, "12/15 (80.0%)", ALL_THREE]],
+	7: [[INFORMANTS_TASK, "0/10 (0.0%)", ""], [GARRISON_TASK, "0/15 (0.0%)", ""]],
+	8: [[INFORMANTS_TASK, "0/10 (0.0%)", ""], [GARRISON_TASK, "0/15 (0.0%)", ""],
+		[NOBLES_TASK, "0/20 (0.0%)", ""]],
+	9: [[INFORMANTS_TASK, "0/10 (0.0%)", ""], [GARRISON_TASK, "0/15 (0.0%)", ""],
+		[NOBLES_TASK, "12/20 (60.0%)", ALL_THREE]],
+	10: [[INFORMANTS_TASK, "0/10 (0.0%)", ""], [GARRISON_TASK, "0/15 (0.0%)", ""],
+		[NOBLES_TASK, "0/30 (0.0%)", ""], [RIOT_TASK, "0/12 (0.0%)", ""]],
+}
+## The task box of T60 right after the tick, by day.
+const T60_TASK_BOX := {
+	2: [5, 0, "Foundry Quota"],
+	3: [5, 4, INFORMANTS_TASK],
+	4: [5, 4, INFORMANTS_TASK],
+	5: [5, 3, INFORMANTS_TASK],
+	6: [5, 4, GARRISON_TASK],
+	7: [5, 4, GARRISON_TASK],
+	8: [6, 4, GARRISON_TASK],
+	9: [6, 5, NOBLES_TASK],
+	10: [7, 5, NOBLES_TASK],
+}
+## The task that has just arrived, by day. All three are assigned to it.
+const T60_ARRIVALS := {2: INFORMANTS_TASK, 5: GARRISON_TASK, 8: NOBLES_TASK}
+const T60_LOG := [
+	"Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.",
+	"Day 2: NEW TASK: Informant Network is now available.",
+	"Day 3: Administrator Vex made 2 progress on Informant Network",
+	"Day 3: Strategos Korrath made 4 progress on Informant Network",
+	"Day 3: Courtier Illyana made 5 progress on Informant Network",
+	"Day 3: Task 'Informant Network' completed! Informants are active for 15 days.",
+	"Day 5: The small outland bandit raid struck and took 15 Materials.",
+	"Day 5: NEW TASK: Court the Garrison is now available.",
+	"Day 6: Administrator Vex made 3 progress on Court the Garrison",
+	"Day 6: Strategos Korrath made 6 progress on Court the Garrison",
+	"Day 6: Courtier Illyana made 3 progress on Court the Garrison",
+	"Day 7: Administrator Vex made 3 progress on Court the Garrison",
+	"Day 7: Task 'Court the Garrison' completed! +1 soldiers' favour.",
+	"Day 8: Imperial tribute of 30 Materials paid.",
+	"Day 8: NEW TASK: Court the Noble Houses is now available.",
+	"Day 9: Administrator Vex made 4 progress on Court the Noble Houses",
+	"Day 9: Strategos Korrath made 4 progress on Court the Noble Houses",
+	"Day 9: Courtier Illyana made 4 progress on Court the Noble Houses",
+	"Day 9: Merchant convoy arrives with trade opportunities.",
+	"Day 10: Administrator Vex made 5 progress on Court the Noble Houses",
+	"Day 10: Strategos Korrath made 1 progress on Court the Noble Houses",
+	"Day 10: Courtier Illyana made 3 progress on Court the Noble Houses",
+	"Day 10: Task 'Court the Noble Houses' completed! +1 nobles' favour.",
+	"Day 10: THREAT: A small riot is forming. It strikes in 6 days.",
+	"Day 10: Asteroid mining yields extra minerals!",
+]
+## What a garrison call adds to the log of T60.
+const RIOT_AVERTED_LOG := [
+	"Day 10: A soldiers' favour was called in. The garrison made 12 progress on Put Down the Riot.",
+	"Day 10: Task 'Put Down the Riot' completed!",
+	"Day 10: The small riot was averted.",
+]
+
+
+## The whole Tasks tab: the entries of T17, and then these, each given as task,
+## progress and "Assigned to" line or "".
+func _tasks_and_entries(screen: Control, rows: Array) -> Array:
+	var entries := _new_tasks(screen)
+	for row in rows:
+		for task in screen.game.tasks:
+			if task.name == row[0]:
+				var entry := ["%s (%s)" % [row[0], "Security" if task.is_response else "Intelligence"], row[1]]
+				if row[2] != "":
+					entry.append(row[2])
+				entry.append("Description: " + task.description)
+				entries.append(entry)
+	return entries
+
+
+func _t60_start() -> Control:
+	var screen := _screen_with_day_seed(440)
+	screen.game.resources.materials = 100
+	screen.game.resources.biologics = 1000
+	_choose(screen, "%TaskBox", QUOTA_INDEX)
+	return screen
+
+
+## The steps of T60: "the Day 10 game" of the spec. Adds what went wrong to errors.
+func _play_to_day_10(errors: Array) -> Control:
+	var screen := _t60_start()
+	var stock: ResourceStockpile = screen.game.resources
+	errors.append(_expect("T60 Day 1", [_day(screen), _threat_and_freeze(screen), _favour_part(screen),
+		_clock_controls(screen), [stock.materials, stock.biologics, stock.minerals]],
+		["Day 1", ["", ""], EMPTY_FAVOUR_PART, SLOW_PAUSED, [100, 1000, 20]]))
+	for i in T60_ROWS.size():
+		var day := i + 2
+		var label := "T60 Day %d" % day
+		var row: Array = T60_ROWS[i]
+		errors.append(_quiet_tick(screen, label))
+		errors.append_array([
+			_expect(label, [_day(screen), _threat_and_freeze(screen), _favour_part(screen),
+				_resources(screen), _clock_controls(screen)],
+				["Day %d" % day, [row[0], ""], row[1], _resource_texts.callv(row[2]), SLOW_PAUSED]),
+			_expect(label + ", tasks", _entries(screen, "%TasksTab"),
+				_tasks_and_entries(screen, T60_ENTRIES[day])),
+			_expect(label + ", task box", _task_box(screen), T60_TASK_BOX[day]),
+		])
+		if day in [3, 7, 10]:
+			errors.append(_expect(label + ", everyone is free", _entries(screen, "%SubordinatesTab"),
+				NEW_SUBORDINATES))
+		if T60_ARRIVALS.has(day):
+			for subordinate in [VEX, KORRATH, ILLYANA]:
+				errors.append(_expect("%s, assign %s" % [label, subordinate],
+					_assign_names(screen, subordinate, T60_ARRIVALS[day]),
+					_assigned(subordinate, T60_ARRIVALS[day])))
+			_clear_message(screen)
+	errors.append(_expect("T60 log", _log_text(screen), "\n".join(T60_LOG)))
+	return screen
+
+
+func test_t60_from_the_first_arrival_to_the_first_favours() -> String:
+	var errors := []
+	_play_to_day_10(errors).free()
+
+	var screen := _t60_start()
+	_press(screen, "%PlayPauseButton")
+	errors.append(_quiet_tick(screen, "T60 Day 2, with Play"))
+	errors.append(_expect("T60 Day 2, with Play",
+		[_day(screen), _threat_and_freeze(screen), _favour_part(screen), _clock_controls(screen)],
+		["Day 2", [T60_BANDITS + "3 days", ""], INFORMANTS_ONLY, SLOW_RUNNING]))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t61_a_garrison_call_ends_the_threat() -> String:
+	var errors := []
+	var screen := _play_to_day_10(errors)
+	errors.append_array([
+		_expect("T61 assign", _assign_names(screen, KORRATH, RIOT_TASK), _assigned(KORRATH, RIOT_TASK)),
+		_expect("T61 task box before", _task_box(screen), [7, 6, RIOT_TASK]),
+	])
+	_clear_message(screen)
+	var rng_state: int = screen.game.rng.state
+	_press_favour(screen, "%GarrisonButton")
+	errors.append_array([
+		_expect("T61 the call", [_day(screen), _threat_and_freeze(screen), _threat(screen.game)],
+			["Day 10", ["", ""], []]),
+		_expect("T61 favour part", _favour_part(screen), ["Informants: active for 8 days",
+			"Soldiers' Favours: 0 of 2", "Nobles' Favours: 1 of 2", DISABLED, ENABLED, ENABLED]),
+		_expect("T61 tasks", _entries(screen, "%TasksTab"),
+			_tasks_and_entries(screen, T60_ENTRIES[10].slice(0, 3))),
+		_expect("T61 number of tasks", _entries(screen, "%TasksTab").size(), 6),
+		_expect("T61 task box", _task_box(screen), [6, -1, RIOT_TASK]),
+		_expect("T61 subordinates", _first_lines(screen), [VEX, KORRATH, ILLYANA]),
+		_expect("T61 resources", _resources(screen), _resource_texts(69, 977, 31)),
+		_expect("T61 no draw", screen.game.rng.state, rng_state),
+		_expect("T61 message and clock controls", [_message(screen), _clock_controls(screen)],
+			[NO_MESSAGE, SLOW_PAUSED]),
+		_expect("T61 log", _log_text(screen), "\n".join(T60_LOG + RIOT_AVERTED_LOG)),
+		_expect("T61 assign the task that is gone", _assign(screen), REFUSED),
+	])
+	_clear_message(screen)
+
+	var before := _blocked_state(screen)
+	_press_favour(screen, "%GarrisonButton")
+	errors.append(_expect("T61 a second press", _blocked_state(screen), before))
+
+	errors.append(_quiet_tick(screen, "T61 Day 11"))
+	errors.append(_expect("T61 Day 11", [_day(screen), _resources(screen), _threat_and_freeze(screen),
+		_favour_part(screen)[0], _log_text(screen)],
+		["Day 11", _resource_texts(70, 974, 32), ["", ""], "Informants: active for 7 days",
+		"\n".join(T60_LOG + RIOT_AVERTED_LOG)]))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t62_two_calls_on_one_large_threat() -> String:
+	var errors := []
+	var screen := _screen_with_day_seed(2)
+	var raid := "[!] Threat: large outland bandit raid, strikes in 4 days"
+	var response := "Stop the Bandit Raid"
+	var informants := "Informants: not active"
+	_add_later_task(screen.game, "garrison")
+	screen.game.soldiers_favours = 2
+	errors.append(_quiet_tick(screen, "T62 Day 2"))
+	errors.append_array([
+		_expect("T62 Day 2", [_day(screen), _threat_and_freeze(screen), _favour_part(screen)],
+			["Day 2", [raid, ""],
+			[informants, "Soldiers' Favours: 2 of 2", "", ENABLED, HIDDEN, HIDDEN]]),
+		_expect("T62 assign", _assign_names(screen, KORRATH, response), _assigned(KORRATH, response)),
+	])
+	_clear_message(screen)
+	# Each row: favour part, threat line, the response task, the task box, and the
+	# first line of Korrath.
+	var rows := [
+		[[informants, "Soldiers' Favours: 1 of 2", "", ENABLED, HIDDEN, HIDDEN], raid,
+			["12/24 (50.0%)", "Assigned to: Strategos Korrath"], [6, 4, response],
+			"Strategos Korrath (Working on: Stop the Bandit Raid)"],
+		[[informants, "Soldiers' Favours: 0 of 2", "", DISABLED, HIDDEN, HIDDEN], "", [],
+			[5, -1, response], KORRATH],
+	]
+	for i in rows.size():
+		_press_favour(screen, "%GarrisonButton")
+		errors.append_array([
+			_expect("T62 press %d" % (i + 1), [_favour_part(screen), _threat_and_freeze(screen)[0],
+				_work_on(screen, response), _task_box(screen), _first_lines(screen)[KORRATH_INDEX]], rows[i]),
+			_expect("T62 press %d, the rest" % (i + 1), [_day(screen), _resources(screen), _message(screen)],
+				["Day 2", _resource_texts(52, 28, 20), NO_MESSAGE]),
+		])
+	errors.append(_expect("T62 log", _log_text(screen), "\n".join([
+		"Day 2: THREAT: A large outland bandit raid is forming. It strikes in 4 days.",
+		"Day 2: NEW TASK: Informant Network is now available.",
+		"Day 2: A soldiers' favour was called in. The garrison made 12 progress on Stop the Bandit Raid.",
+		"Day 2: A soldiers' favour was called in. The garrison made 12 progress on Stop the Bandit Raid.",
+		"Day 2: Task 'Stop the Bandit Raid' completed!",
+		"Day 2: The large outland bandit raid was averted.",
+	])))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t63_a_hold_and_a_delay_while_the_clock_runs() -> String:
+	var errors := []
+	var screen := _play_to_day_10(errors)
+	var game: GameState = screen.game
+	# What each row of the table gives.
+	var state := func() -> Array:
+		var part := _favour_part(screen)
+		return [_day(screen), _tribute(screen), part[2], part[4], part[5]]
+	# What stays the same in every row.
+	var check_rest := func(label: String) -> void:
+		errors.append(_expect(label + ", message, task box and nobles task",
+			[_message(screen), _choices(screen)[1], _work_on(screen, NOBLES_TASK)],
+			[NO_MESSAGE, NOBLES_TASK, ["0/30 (0.0%)", ""]]))
+	game.nobles_favours = 2
+	_press(screen, "%PlayPauseButton")
+	screen._process(1.5)
+	var rng_state := game.rng.state
+
+	var held := ["Day 10", "Imperial Tribute Due: 8 days (40 Materials)",
+		"Nobles' Favours: 1 of 2 (hold waiting)", ENABLED, DISABLED]
+	var delayed := ["Day 10", "Imperial Tribute Due: 13 days (40 Materials)",
+		"Nobles' Favours: 0 of 2 (hold waiting)", DISABLED, DISABLED]
+	var presses := [["%HoldButton", held], ["%HoldButton", held], ["%DelayButton", delayed],
+		["%DelayButton", delayed]]
+	for i in presses.size():
+		var label := "T63 press %d, %s" % [i + 1, presses[i][0]]
+		_press_favour(screen, presses[i][0])
+		errors.append_array([
+			_expect(label, state.call(), presses[i][1]),
+			_expect(label + ", the rest", [_clock_controls(screen), _resources(screen),
+				_favour_part(screen)[1], _favour_part(screen)[3], game.rng.state],
+				[SLOW_RUNNING, _resource_texts(69, 977, 31), "Soldiers' Favours: 1 of 2", ENABLED, rng_state]),
+		])
+		check_rest.call(label)
+
+	screen._process(0.25)
+	errors.append(_expect("T63 the wait goes on", state.call(), delayed))
+	check_rest.call("T63 the wait goes on")
+	screen._process(0.25)
+	errors.append(_expect("T63 Day 11", state.call(), ["Day 11",
+		"Imperial Tribute Due: 12 days (40 Materials)", "Nobles' Favours: 0 of 2 (hold waiting)",
+		DISABLED, DISABLED]))
+	check_rest.call("T63 Day 11")
+
+	_press(screen, "%PlayPauseButton")
+	game.nobles_favours = 1
+	game.tribute.days_until_due = 1
+	_press(screen, "%TickButton")
+	errors.append(_expect("T63 Day 12", [state.call(), _resources(screen)[0]], [["Day 12",
+		"Imperial Tribute Due: 10 days (40 Materials)", "Nobles' Favours: 1 of 2", ENABLED, ENABLED],
+		"Materials: 32"]))
+	check_rest.call("T63 Day 12")
+	game.tribute.days_until_due = 1
+	game.resources.materials = 100
+	_press(screen, "%TickButton")
+	errors.append(_expect("T63 Day 13", [state.call(), _resources(screen)[0]], [["Day 13",
+		"Imperial Tribute Due: 10 days (50 Materials)", "Nobles' Favours: 1 of 2", ENABLED, ENABLED],
+		"Materials: 62"]))
+	check_rest.call("T63 Day 13")
+	errors.append(_expect("T63 log", _log_text(screen), "\n".join(T60_LOG + [
+		"Day 10: A nobles' favour was called in. The next tribute paid will not make the amount grow.",
+		"Day 10: A nobles' favour was called in. The tribute is due 5 days later.",
+		"Day 12: Imperial tribute of 40 Materials paid.",
+		"Day 13: Imperial tribute of 40 Materials paid.",
+	])))
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t64_a_full_soldiers_bank() -> String:
+	var errors := []
+	var screen := _play_to_day_10(errors)
+	var full := "Court the Garrison cannot be assigned while the bank of soldiers' favours is full"
+	screen.game.soldiers_favours = 2
+	errors.append_array([
+		_check_refusal(screen, VEX, GARRISON_TASK, full),
+		_expect("T64 Vex to the nobles", _assign_names(screen, VEX, NOBLES_TASK), _assigned(VEX, NOBLES_TASK)),
+		_check_refusal(screen, VEX, GARRISON_TASK, full),
+	])
+	screen.game.subordinates[KORRATH_INDEX].injured_days = 2
+	errors.append(_check_refusal(screen, KORRATH, GARRISON_TASK,
+		"Strategos Korrath is injured and cannot be assigned for 2 days"))
+	_clear_message(screen)
+	_press_favour(screen, "%GarrisonButton")
+	errors.append_array([
+		_expect("T64 the garrison call", [_favour_part(screen)[1], _threat_and_freeze(screen),
+			_message(screen), _log_text(screen)],
+			["Soldiers' Favours: 1 of 2", ["", ""], NO_MESSAGE, "\n".join(T60_LOG + RIOT_AVERTED_LOG)]),
+		_expect("T64 Illyana to the garrison", _assign_names(screen, ILLYANA, GARRISON_TASK),
+			_assigned(ILLYANA, GARRISON_TASK)),
+	])
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t64_a_full_nobles_bank() -> String:
+	var errors := []
+	var screen := _play_to_day_10(errors)
+	screen.game.nobles_favours = 2
+	errors.append_array([
+		_check_refusal(screen, VEX, NOBLES_TASK,
+			"Court the Noble Houses cannot be assigned while the bank of nobles' favours is full"),
+		_expect("T64 Vex to the garrison", _assign_names(screen, VEX, GARRISON_TASK),
+			_assigned(VEX, GARRISON_TASK)),
+	])
+	_clear_message(screen)
+	_press_favour(screen, "%DelayButton")
+	var part := _favour_part(screen)
+	errors.append_array([
+		_expect("T64 the delay", [part[2], part[4], part[5], _message(screen)],
+			["Nobles' Favours: 1 of 2", DISABLED, ENABLED, NO_MESSAGE]),
+		_expect("T64 Illyana to the nobles", _assign_names(screen, ILLYANA, NOBLES_TASK),
+			_assigned(ILLYANA, NOBLES_TASK)),
+	])
+	screen.free()
+	return _first_error(errors)
+
+
+## Single Tick once a day until this day. Every tick must set the message given for
+## its day, or none.
+func _tick_to_day(screen: Control, label: String, last_day: int, messages: Dictionary, errors: Array) -> void:
+	while screen.game.day < last_day:
+		_clear_message(screen)
+		var day: int = screen.game.day + 1
+		_press(screen, "%TickButton")
+		errors.append(_expect("%s, Day %d" % [label, day], [_day(screen), _message(screen)],
+			["Day %d" % day, messages.get(day, NO_MESSAGE)]))
+		if screen.game.day != day:
+			return
+
+
+## The start of T65, up to and including the press of the delay button.
+func _screen_with_delay(label: String, day: int, materials: int, tribute_line: String,
+		errors: Array) -> Control:
+	var screen := _screen_with_materials(20)
+	screen.game.resources.biologics = 1000
+	_tick_to_day(screen, label, day, {5: ALERT_29, 15: ALERT_19_OF_40}, errors)
+	_clear_message(screen)
+	screen.game.nobles_favours = 1
+	_press_favour(screen, "%DelayButton")
+	errors.append(_expect(label + ", the press", [_day(screen), _tribute(screen), _resources(screen)[0],
+		_message(screen)], ["Day %d" % day, tribute_line, "Materials: %d" % materials, NO_MESSAGE]))
+	return screen
+
+
+func test_t65_the_alert_after_a_delay() -> String:
+	var errors := []
+	var missed := "[!] Imperial Tribute Due: 0 days (40 Materials)"
+	var paid := "Imperial Tribute Due: 10 days (50 Materials)"
+	# Each row: day of the delay, Materials then, tribute line after the press,
+	# Materials set (-1 for none), Materials and message on Day 20, and tribute line,
+	# Materials and message on Day 23.
+	var rows := [
+		[14, 18, "Imperial Tribute Due: 9 days (40 Materials)", -1, 33, ALERT_33_OF_40, missed, 38, GAME_OVER],
+		[15, 19, "Imperial Tribute Due: 8 days (40 Materials)", -1, 33, ALERT_33_OF_40, missed, 38, GAME_OVER],
+		[17, 25, "Imperial Tribute Due: 6 days (40 Materials)", -1, 33, ALERT_33_OF_40, missed, 38, GAME_OVER],
+		[15, 19, "Imperial Tribute Due: 8 days (40 Materials)", 100, 114, NO_MESSAGE, paid, 79, NO_MESSAGE],
+		[17, 25, "Imperial Tribute Due: 6 days (40 Materials)", 100, 108, NO_MESSAGE, paid, 73, NO_MESSAGE],
+	]
+	for i in rows.size():
+		var row: Array = rows[i]
+		var label := "T65 row %d" % (i + 1)
+		var screen := _screen_with_delay(label, row[0], row[1], row[2], errors)
+		if row[3] >= 0:
+			screen.game.resources.materials = row[3]
+		var messages := {20: row[5], 23: row[8]}
+		_tick_to_day(screen, label, 20, messages, errors)
+		errors.append(_expect(label + ", Day 20", [_tribute(screen), _resources(screen)[0]],
+			["[!] Imperial Tribute Due: 3 days (40 Materials)", "Materials: %d" % row[4]]))
+		_tick_to_day(screen, label, 23, messages, errors)
+		errors.append(_expect(label + ", Day 23", [_tribute(screen), _resources(screen)[0]],
+			[row[6], "Materials: %d" % row[7]]))
+		screen.free()
+	return _first_error(errors)
+
+
+func test_t65_the_alert_after_a_delay_with_the_clock() -> String:
+	var errors := []
+	var screen := _screen_with_delay("T65 with Play", 15, 19,
+		"Imperial Tribute Due: 8 days (40 Materials)", errors)
+	_press(screen, "%PlayPauseButton")
+	for i in 5:
+		var expected := ["Day %d" % (i + 16), NO_MESSAGE, SLOW_RUNNING]
+		if i == 4:
+			expected = ["Day 20", ALERT_33_OF_40, SLOW_PAUSED]
+		screen._process(2.0)
+		errors.append(_expect("T65 with Play, call %d" % (i + 1),
+			[_day(screen), _message(screen), _clock_controls(screen)], expected))
+	screen.free()
+	return _first_error(errors)
+
+
+## T66 from the tick that ends the game. The rest is the tribute line, the hunger line,
+## the threat line, the resources, the message and the new lines in the log.
+func _check_game_over_with_favours(screen: Control, label: String, tribute: String, hunger: String,
+		threat: String, resources: Array, message: Array, log_lines: Array, errors: Array) -> void:
+	_clear_message(screen)
+	_press(screen, "%TickButton")
+	errors.append_array([
+		_expect(label + ", status", _status(screen),
+			["Day 11", tribute] + POPULATION_LINES + [hunger, threat, ""]),
+		_expect(label + ", resources and message", [_resources(screen), _message(screen)],
+			[resources, message]),
+		_expect(label + ", favour part", _favour_part(screen), ["Informants: active for 7 days",
+			"Soldiers' Favours: 2 of 2", "Nobles' Favours: 2 of 2", DISABLED, DISABLED, DISABLED]),
+		_expect(label + ", other controls", [_clock_controls(screen), _other_buttons(screen)],
+			[ALL_BLOCKED, [true, true, true, false]]),
+		_expect(label + ", log", _log_text(screen), "\n".join(T60_LOG + log_lines)),
+	])
+	_press_blocked_buttons(screen, errors)
+
+	_press(screen, "%NewGameButton")
+	screen.get_node("%NewGameDialog").confirmed.emit()
+	screen.show_waiting_message()
+	errors.append_array([
+		_expect(label + ", Yes, status", _status(screen),
+			["Day 1", "Imperial Tribute Due: 7 days (30 Materials)"] + POPULATION_LINES + ["", "", ""]),
+		_expect(label + ", Yes, favour part", _favour_part(screen), EMPTY_FAVOUR_PART),
+		_expect(label + ", Yes, resources", _resources(screen), _resource_texts(50, 30, 20)),
+		_expect(label + ", Yes, log and message", [_log_text(screen), _message(screen)], ["", NO_MESSAGE]),
+		_expect(label + ", Yes, tasks", _entries(screen, "%TasksTab"), _new_tasks(screen)),
+		_expect(label + ", Yes, task box", _task_box(screen), [3, -1, NOBLES_TASK]),
+		_expect(label + ", Yes, assign", _assign(screen), REFUSED),
+	])
+
+
+func test_t66_a_missed_tribute_with_favours_banked() -> String:
+	var errors := []
+	var screen := _play_to_day_10(errors)
+	var game: GameState = screen.game
+	game.soldiers_favours = 2
+	game.nobles_favours = 2
+	game.resources.materials = 0
+	game.tribute.days_until_due = 1
+	_check_game_over_with_favours(screen, "T66 tribute", "[!] Imperial Tribute Due: 0 days (40 Materials)",
+		"", "[!] Threat: small riot, strikes in 5 days", _resource_texts(1, 974, 32), GAME_OVER,
+		["Day 11: WARNING: Failed to pay Imperial tribute! Consequences incoming..."], errors)
+	screen.free()
+	return _first_error(errors)
+
+
+func test_t66_a_famine_with_favours_banked() -> String:
+	var errors := []
+	var screen := _play_to_day_10(errors)
+	var game: GameState = screen.game
+	game.soldiers_favours = 2
+	game.nobles_favours = 2
+	game.resources.biologics = 0
+	game.population.hungry_days = 2
+	_check_game_over_with_favours(screen, "T66 famine", "Imperial Tribute Due: 7 days (40 Materials)",
+		HUNGER_3, T60_RIOT, _resource_texts(70, 0, 32), FAMINE, [
+			"Day 11: The city went hungry. It needed 4 Biologics and had 1.",
+			"Day 11: FAMINE: The city has starved.",
+		], errors)
+	screen.free()
+	return _first_error(errors)
