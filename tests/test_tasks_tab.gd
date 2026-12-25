@@ -1,5 +1,5 @@
 extends RefCounted
-## Tests T17 to T22, T29, T37 and T48 from hub/specs/main-screen.md, under "Tasks" and
+## Tests T17 to T22, T29, T37, T48, T58 and T59 from hub/specs/main-screen.md, under "Tasks" and
 ## "Tasks tab after game over" (rules M8, M9 and M13), and the edge cases that touch the Tasks tab.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
@@ -405,6 +405,126 @@ func test_t48_the_response_task_and_what_is_left() -> String:
 	errors.append(_check_t48("riot gone", tab, game, [], [3, -1, riot], sent))
 	errors.append(_check_t48("new game", tab, _new_game(), [], [3, -1, riot], sent))
 	errors.append(_expect("T48: subordinate box", tab.get_node("%SubordinateBox").selected, 1))
+	tab.free()
+	return _first_error(errors)
+
+
+## Adds `informants`, `garrison` or `nobles` as in hub/specs/favours.md, F1. Logs nothing.
+func _add_later_task(game: GameState, id: String) -> void:
+	var row: Array = {
+		"informants": ["Informant Network", 10, "Build a web of informants who warn of threats sooner",
+			SimTask.Grant.INFORMANTS],
+		"garrison": ["Court the Garrison", 15, "Win a favour from the soldiers of the garrison",
+			SimTask.Grant.SOLDIERS_FAVOUR],
+		"nobles": ["Court the Noble Houses", 20, "Win a favour from the noble houses",
+			SimTask.Grant.NOBLES_FAVOUR],
+	}[id]
+	game.add_task(id, row[0], Subordinate.GovernanceArea.INTELLIGENCE, row[1], row[2], -1, -1, 0, false,
+		row[3])
+
+
+## Refreshes the tab and compares the list, both boxes and what Assign sends.
+## later_entries are those after the three of a new game. subordinate_box and
+## task_box are [number of choices, selected, text].
+func _check_tab(label: String, tab: Control, game: GameState, later_entries: Array,
+		subordinate_box: Array, task_box: Array, sent: Array) -> String:
+	tab.refresh(game)
+	var box_state := func(path: String) -> Array:
+		var box: OptionButton = tab.get_node(path)
+		return [box.item_count, box.selected, box.text]
+	return _first_error([
+		_expect("%s: entries" % label, _entries(tab), _new_entries(game) + later_entries),
+		_expect("%s: subordinate box" % label, box_state.call("%SubordinateBox"), subordinate_box),
+		_expect("%s: task box" % label, box_state.call("%TaskBox"), task_box),
+		_expect("%s: Assign" % label, _press_assign(tab), [sent]),
+	])
+
+
+func test_t58_tasks_that_arrive() -> String:
+	var tab: Control = TAB.instantiate()
+	var game := _new_game()
+	var illyana := [3, ILLYANA_INDEX, "Courtier Illyana"]
+	var harvest := "Hydroponics Harvest"
+	var courting := "Court the Noble Houses"
+	tab.refresh(game)
+	_choose(tab, "%SubordinateBox", ILLYANA_INDEX)
+	_choose(tab, "%TaskBox", 1)
+
+	var errors := []
+	var later := []
+	for row: Array in [
+		["informants", "Informant Network (Intelligence)", "0/10 (0.0%)"],
+		["garrison", "Court the Garrison (Intelligence)", "0/15 (0.0%)"],
+		["nobles", "Court the Noble Houses (Intelligence)", "0/20 (0.0%)"],
+	]:
+		_add_later_task(game, row[0])
+		later.append([row[1], row[2], "Description: " + game.tasks[-1].description])
+		errors.append(_check_tab("T58 (add %s)" % row[0], tab, game, later, illyana,
+			[3 + later.size(), 1, harvest], ["illyana", "harvest"]))
+
+	var nobles: SimTask = game.tasks[-1]
+	nobles.progress = 12
+	errors.append_array([
+		_expect("T58: korrath to nobles", game.assign_subordinate_to_task("korrath", "nobles"), true),
+		_expect("T58: vex to nobles", game.assign_subordinate_to_task("vex", "nobles"), true),
+	])
+	later[2] = ["Court the Noble Houses (Intelligence)", "12/20 (60.0%)",
+		"Assigned to: Strategos Korrath, Administrator Vex",
+		"Description: Win a favour from the noble houses"]
+	errors.append(_check_tab("T58 (two workers)", tab, game, later, illyana, [6, 1, harvest],
+		["illyana", "harvest"]))
+
+	_choose(tab, "%TaskBox", 5)
+	errors.append(_check_tab("T58 (chosen)", tab, game, later, illyana, [6, 5, courting],
+		["illyana", "nobles"]))
+
+	# What finishing it does.
+	for subordinate in game.subordinates:
+		subordinate.current_task = ""
+	nobles.assigned_subordinates.clear()
+	nobles.progress = 0
+	nobles.required_progress = 30
+	later[2] = ["Court the Noble Houses (Intelligence)", "0/30 (0.0%)",
+		"Description: " + nobles.description]
+	errors.append(_check_tab("T58 (finished)", tab, game, later, illyana, [6, 5, courting],
+		["illyana", "nobles"]))
+	tab.free()
+	return _first_error(errors)
+
+
+func test_t59_a_garrison_call_that_ends_the_threat() -> String:
+	var game := _new_game()
+	game.rng.seed = 63
+	game.advance_tick()
+	var ids := game.tasks.map(func(task: SimTask) -> String: return task.id)
+	var error := _expect("T59: tasks after the tick", ids,
+		["quota", "harvest", "audit", "response", "informants"])
+	if error != "":
+		return error
+	_add_later_task(game, "garrison")
+	game.soldiers_favours = 1
+
+	var tab: Control = TAB.instantiate()
+	var raid := "Stop the Gang Raid"
+	var korrath := [3, 1, "Strategos Korrath"]
+	var sent := ["korrath", "response"]
+	var response_entry := [raid + " (Security)", "0/12 (0.0%)", "Assigned to: Strategos Korrath",
+		"Description: " + game.tasks[3].description]
+	var later := [
+		["Informant Network (Intelligence)", "0/10 (0.0%)", "Description: " + game.tasks[4].description],
+		["Court the Garrison (Intelligence)", "0/15 (0.0%)", "Description: " + game.tasks[5].description],
+	]
+	tab.refresh(game)
+	_choose(tab, "%SubordinateBox", 1)
+	_choose(tab, "%TaskBox", 3)
+	var errors := [
+		_expect("T59: korrath to response", game.assign_subordinate_to_task("korrath", "response"), true),
+		_check_tab("T59 (before the call)", tab, game, [response_entry] + later, korrath, [6, 3, raid], sent),
+		_expect("T59: the call", game.call_in_garrison(), true),
+		# No tick between the call and this refresh.
+		_check_tab("T59 (after the call)", tab, game, later, korrath, [5, -1, raid], sent),
+		_expect("T59: still the same day", game.day, 2),
+	]
 	tab.free()
 	return _first_error(errors)
 
