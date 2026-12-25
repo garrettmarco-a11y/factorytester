@@ -32,3 +32,47 @@ layout_mode = 2
 [node name="FreezeLabel" type="Label" parent="."]
 unique_name_in_owner = true
 layout_mode = 2
+
+[node name="InformantsLabel" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="SoldiersRow" type="HBoxContainer" parent="."]
+custom_minimum_size = Vector2(0, 33)
+layout_mode = 2
+
+[node name="SoldiersLabel" type="Label" parent="SoldiersRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(290, 0)
+layout_mode = 2
+
+[node name="GarrisonButton" type="Button" parent="SoldiersRow"]
+unique_name_in_owner = true
+layout_mode = 2
+disabled = true
+text = "Call In Garrison"
+
+[node name="NoblesRow" type="HBoxContainer" parent="."]
+custom_minimum_size = Vector2(0, 33)
+layout_mode = 2
+
+[node name="NoblesLabel" type="Label" parent="NoblesRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(290, 0)
+layout_mode = 2
+
+[node name="DelayButton" type="Button" parent="NoblesRow"]
+unique_name_in_owner = true
+layout_mode = 2
+disabled = true
+text = "Delay Tribute"
+
+[node name="HoldButton" type="Button" parent="NoblesRow"]
+unique_name_in_owner = true
+layout_mode = 2
+disabled = true
+text = "Hold Demand"
+
+[connection signal="pressed" from="SoldiersRow/GarrisonButton" to="." method="_on_garrison_button_pressed"]
+[connection signal="pressed" from="NoblesRow/DelayButton" to="." method="_on_delay_button_pressed"]
+[connection signal="pressed" from="NoblesRow/HoldButton" to="." method="_on_hold_button_pressed"]
