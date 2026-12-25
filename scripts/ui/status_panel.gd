@@ -33,16 +33,19 @@ func refresh(game: GameState) -> void:
 
 
 ## Shows each favour line and its buttons once the faction's task has arrived.
-## The buttons are disabled in the scene and stay so for now: whether a favour can
-## be called in is for GameState to say, and it has no methods for that yet.
+## Whether a favour can be called in is always the answer of GameState, which also
+## says no after game over.
 func _show_favours(game: GameState) -> void:
 	var has_garrison := game.has_task("garrison")
 	get_node("%SoldiersLabel").text = _soldiers_text(game) if has_garrison else ""
 	get_node("%GarrisonButton").visible = has_garrison
+	get_node("%GarrisonButton").disabled = not game.can_call_in_garrison()
 	var has_nobles := game.has_task("nobles")
 	get_node("%NoblesLabel").text = _nobles_text(game) if has_nobles else ""
 	get_node("%DelayButton").visible = has_nobles
+	get_node("%DelayButton").disabled = not game.can_call_in_tribute_delay()
 	get_node("%HoldButton").visible = has_nobles
+	get_node("%HoldButton").disabled = not game.can_call_in_tribute_hold()
 
 
 ## Empty while the city is fed.

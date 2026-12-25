@@ -69,9 +69,7 @@ const T55_ROWS := [
 	[1, "Informants: active for 1 day"],
 	[0, "Informants: not active"],
 ]
-## What T56 says of a button. The panel does not enable any button yet, so for now
-## the test expects ENABLED to be shown and disabled. The order that enables the
-## buttons changes this.
+## What T56 says of a button. DISABLED and ENABLED both mean that it is shown.
 const HIDDEN := "hidden"
 const DISABLED := "disabled"
 const ENABLED := "enabled"
@@ -393,11 +391,11 @@ func _check_favours(panel: Control, game: GameState, label: String, texts: Array
 			return "%s: %s is hidden" % [label, path]
 	for i in BUTTONS.size():
 		var button: Button = panel.get_node(BUTTONS[i])
-		if button.visible != (buttons[i] != HIDDEN):
-			return "%s: %s expected %s, got visible %s" % [label, BUTTONS[i], buttons[i], button.visible]
-		# A later order enables the buttons. Until then ENABLED is disabled too.
-		if not button.disabled:
-			return "%s: %s is enabled" % [label, BUTTONS[i]]
+		var state := HIDDEN
+		if button.visible:
+			state = DISABLED if button.disabled else ENABLED
+		if state != buttons[i]:
+			return "%s: %s expected %s, got %s" % [label, BUTTONS[i], buttons[i], state]
 	return ""
 
 

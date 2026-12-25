@@ -3,7 +3,7 @@ extends Control
 ## calls on the simulation, and shows the result. It holds no rules of the game.
 ## The signals of the panels and dialogs are connected in scenes/main.tscn.
 ## Spec: hub/specs/main-screen.md, rules M1, M3, M5, M9 (the messages), M11 and
-## M13 to M16
+## M13 to M17
 
 ## What the game-over message says, for each way to lose.
 const GAME_OVER_TEXTS := {
@@ -55,9 +55,10 @@ func show_waiting_message() -> void:
 	_open(dialog)
 
 
-## The only place that asks for the alert, so it comes once per tribute. The alert
-## can be due on the day the city starves. It is left out then, as no tribute will
-## be collected any more.
+## The only place that asks for the alert. It comes when the countdown reaches 3
+## days, so it comes a second time for a tribute that was delayed. The alert can be
+## due on the day the city starves. It is left out then, as no tribute will be
+## collected any more.
 func _tick() -> void:
 	game.advance_tick()
 	var game_over := game.is_game_over()
@@ -104,15 +105,31 @@ func _display_name(id: String, choices: Array) -> String:
 	return id
 
 
-## Why the simulation refused this subordinate. Only call it after a refusal: the
-## injury chooses the words, and never whether an assignment is allowed.
-func _refusal_text(subordinate_id: String) -> String:
+## Why the simulation refused this assignment. Only call it after a refusal: the
+## injury and the full bank choose the words, and never whether an assignment is
+## allowed. The injury comes first.
+func _refusal_text(subordinate_id: String, task_id: String) -> String:
 	for subordinate in game.subordinates:
 		if subordinate.id == subordinate_id and subordinate.injured_days > 0:
 			var unit := "day" if subordinate.injured_days == 1 else "days"
 			return "%s is injured and cannot be assigned for %d %s" % [
 				subordinate.name, subordinate.injured_days, unit]
+	for task in game.tasks:
+		if task.id == task_id:
+			var faction := _full_bank_faction(task.grant)
+			if faction != "":
+				return "%s cannot be assigned while the bank of %s favours is full" % [task.name, faction]
 	return "Could not assign subordinate to task"
+
+
+## The faction whose favour this grant is, if its bank is full. Otherwise "".
+func _full_bank_faction(grant: SimTask.Grant) -> String:
+	match grant:
+		SimTask.Grant.SOLDIERS_FAVOUR:
+			return "soldiers'" if game.soldiers_favours >= Balance.FAVOUR_LIMIT else ""
+		SimTask.Grant.NOBLES_FAVOUR:
+			return "nobles'" if game.nobles_favours >= Balance.FAVOUR_LIMIT else ""
+	return ""
 
 
 # After game over the presses below are ignored, except New Game.
@@ -147,6 +164,30 @@ func _on_new_game_dialog_confirmed() -> void:
 	start(_rng)
 
 
+# Calling a favour in needs no message: the panel and the log show the result.
+# The clock is left alone. A refused call changes nothing, so nothing is refreshed.
+
+func _on_status_panel_garrison_pressed() -> void:
+	if game.is_game_over():
+		return
+	if game.call_in_garrison():
+		_refresh()
+
+
+func _on_status_panel_delay_pressed() -> void:
+	if game.is_game_over():
+		return
+	if game.call_in_tribute_delay():
+		_refresh()
+
+
+func _on_status_panel_hold_pressed() -> void:
+	if game.is_game_over():
+		return
+	if game.call_in_tribute_hold():
+		_refresh()
+
+
 func _on_tasks_tab_assign_requested(subordinate_id: String, task_id: String) -> void:
 	if game.is_game_over():
 		return
@@ -157,4 +198,4 @@ func _on_tasks_tab_assign_requested(subordinate_id: String, task_id: String) -> 
 		_add_message("Assignment", "%s assigned to %s" % [
 			_display_name(subordinate_id, game.subordinates), _display_name(task_id, game.tasks)])
 	else:
-		_add_message("Assignment Failed", _refusal_text(subordinate_id))
+		_add_message("Assignment Failed", _refusal_text(subordinate_id, task_id))
