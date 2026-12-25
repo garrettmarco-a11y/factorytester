@@ -1,10 +1,11 @@
 extends RefCounted
-## Tests T1 to T23 and T26 to T29 of hub/specs/daily-tick.md. T24 and T25 are not
+## Tests T1 to T23 and T26 to T35 of hub/specs/daily-tick.md. T24 and T25 are not
 ## here: they belong in tests/test_balance.gd.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 const LOGISTICS := Subordinate.GovernanceArea.LOGISTICS
 const SECURITY := Subordinate.GovernanceArea.SECURITY
+const INTELLIGENCE := Subordinate.GovernanceArea.INTELLIGENCE
 const MATERIALS := ResourceStockpile.ResourceType.MATERIALS
 const BIOLOGICS := ResourceStockpile.ResourceType.BIOLOGICS
 const MINERALS := ResourceStockpile.ResourceType.MINERALS
@@ -12,7 +13,7 @@ const NONE := GameState.GameOverCause.NONE
 const TRIBUTE := GameState.GameOverCause.TRIBUTE
 const FAMINE := GameState.GameOverCause.FAMINE
 
-# Scenarios A, B, C and D, copied from "The recorded scenarios" in the spec. They
+# Scenarios A, B, C, D and E, copied from "The recorded scenarios" in the spec. They
 # are recordings of this game. Never adjust them to fit the code.
 #
 # Each row of a DRAWS table is one tick: the sides of each die rolled for tasks,
@@ -53,28 +54,31 @@ const A_DRAWS := [
 const A_TASKS: Array[String] = ["quota", "harvest", "audit"]
 
 ## Day, the progress of the tasks above in order, the progress of the response
-## task, Materials, Biologics, Minerals, days until due, amount, hungry days, the
-## threat with its days_left and riot_days, frozen_days, and the injured_days of
-## each subordinate. "-" means that there is no response task or no threat.
+## task, of `informants` and of `garrison`, the progress of `nobles` with what it
+## needs, Materials, Biologics, Minerals, days until due, amount, hungry days, the
+## threat with its days_left and riot_days, frozen_days, the injured_days of each
+## subordinate, informant_days, the soldiers' and the nobles' favours, and whether
+## the tribute is delayed and held. "-" means that the task is not there, or that
+## there is no threat.
 const A_STATES := [
-	[2, 3, 10, 1, "-", 51, 28, 20, 6, 30, 0, "-", 0, [0, 0, 0]],
-	[3, 9, 0, 2, "-", 52, 38, 22, 5, 30, 0, "-", 0, [0, 0, 0]],
-	[4, 0, 6, 3, "-", 67, 36, 22, 4, 30, 0, "-", 0, [0, 0, 0]],
-	[5, 2, 11, 4, "-", 69, 34, 24, 3, 30, 0, "-", 0, [0, 0, 0]],
-	[6, 8, 0, 5, "-", 72, 44, 24, 2, 30, 0, "-", 0, [0, 0, 0]],
-	[7, 14, 12, 5, "-", 73, 42, 33, 1, 30, 0, "-", 0, [0, 0, 0]],
-	[8, 0, 0, 5, "-", 58, 52, 35, 10, 40, 0, "-", 0, [0, 0, 0]],
-	[9, 5, 10, 5, 0, 59, 50, 37, 9, 40, 0, "small riot, 3, 0", 0, [0, 0, 0]],
-	[10, 6, 0, 5, 10, 61, 60, 38, 8, 40, 0, "small riot, 2, 0", 0, [0, 0, 0]],
-	[11, 12, 7, 5, "-", 62, 57, 39, 7, 40, 0, "-", 0, [0, 0, 0]],
-	[12, 0, 0, 5, "-", 76, 66, 41, 6, 40, 0, "-", 0, [0, 0, 0]],
-	[13, 5, 10, 5, "-", 78, 63, 42, 5, 40, 0, "-", 0, [0, 0, 0]],
-	[14, 12, 0, 5, "-", 79, 73, 43, 4, 40, 0, "-", 0, [0, 0, 0]],
-	[15, 0, 8, 5, "-", 92, 71, 43, 3, 40, 0, "-", 0, [0, 0, 0]],
-	[16, 7, 0, 5, "-", 95, 81, 44, 2, 40, 0, "-", 0, [0, 0, 0]],
-	[17, 0, 9, 5, "-", 108, 79, 45, 1, 40, 0, "-", 0, [0, 0, 0]],
-	[18, 7, 0, 5, "-", 71, 89, 45, 10, 50, 0, "-", 0, [0, 0, 0]],
-	[19, 0, 8, 5, "-", 85, 86, 47, 9, 50, 0, "-", 0, [0, 0, 0]],
+	[2, 3, 10, 1, "-", "-", "-", "-", 51, 28, 20, 6, 30, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[3, 9, 0, 2, "-", "-", "-", "-", 52, 38, 22, 5, 30, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[4, 0, 6, 3, "-", "-", "-", "-", 67, 36, 22, 4, 30, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[5, 2, 11, 4, "-", "-", "-", "-", 69, 34, 24, 3, 30, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[6, 8, 0, 5, "-", "-", "-", "-", 72, 44, 24, 2, 30, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[7, 14, 12, 5, "-", "-", "-", "-", 73, 42, 33, 1, 30, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[8, 0, 0, 5, "-", "-", "-", "0/20", 58, 52, 35, 10, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[9, 5, 10, 5, 0, 0, "-", "0/20", 59, 50, 37, 9, 40, 0, "small riot, 3, 0", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[10, 6, 0, 5, 10, 0, "-", "0/20", 61, 60, 38, 8, 40, 0, "small riot, 2, 0", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[11, 12, 7, 5, "-", 0, 0, "0/20", 62, 57, 39, 7, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[12, 0, 0, 5, "-", 0, 0, "0/20", 76, 66, 41, 6, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[13, 5, 10, 5, "-", 0, 0, "0/20", 78, 63, 42, 5, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[14, 12, 0, 5, "-", 0, 0, "0/20", 79, 73, 43, 4, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[15, 0, 8, 5, "-", 0, 0, "0/20", 92, 71, 43, 3, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[16, 7, 0, 5, "-", 0, 0, "0/20", 95, 81, 44, 2, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[17, 0, 9, 5, "-", 0, 0, "0/20", 108, 79, 45, 1, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[18, 7, 0, 5, "-", 0, 0, "0/20", 71, 89, 45, 10, 50, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[19, 0, 8, 5, "-", 0, 0, "0/20", 85, 86, 47, 9, 50, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
 ]
 
 const A_LOG := [
@@ -172,13 +176,13 @@ const B_DRAWS := [
 const B_TASKS: Array[String] = ["sweep", "crop"]
 
 const B_STATES := [
-	[2, 11, 11, "-", 28, 0, 2, 6, 30, 1, "-", 0, [0, 0]],
-	[3, 16, 27, "-", 31, 0, 3, 5, 30, 2, "-", 0, [0, 0]],
-	[4, 20, 0, 0, 33, 22, 4, 4, 30, 0, "small bandit, 3, 0", 0, [0, 0]],
-	[5, 20, 12, 0, 35, 20, 5, 3, 30, 0, "small bandit, 2, 0", 0, [0, 0]],
-	[6, 20, 21, 0, 36, 18, 5, 2, 30, 0, "small bandit, 1, 0", 0, [0, 0]],
-	[7, 20, 0, "-", 24, 41, 7, 1, 30, 0, "-", 0, [0, 0]],
-	[8, 20, 23, "-", 27, 38, 7, 0, 30, 0, "-", 0, [0, 0]],
+	[2, 11, 11, "-", "-", "-", "-", 28, 0, 2, 6, 30, 1, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[3, 16, 27, "-", "-", "-", "-", 31, 0, 3, 5, 30, 2, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[4, 20, 0, 0, 0, "-", "-", 33, 22, 4, 4, 30, 0, "small bandit, 3, 0", 0, [0, 0], 0, [0, 0], [false, false]],
+	[5, 20, 12, 0, 0, "-", "-", 35, 20, 5, 3, 30, 0, "small bandit, 2, 0", 0, [0, 0], 0, [0, 0], [false, false]],
+	[6, 20, 21, 0, 0, "-", "-", 36, 18, 5, 2, 30, 0, "small bandit, 1, 0", 0, [0, 0], 0, [0, 0], [false, false]],
+	[7, 20, 0, "-", 0, 0, "-", 24, 41, 7, 1, 30, 0, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[8, 20, 23, "-", 0, 0, "-", 27, 38, 7, 0, 30, 0, "-", 0, [0, 0], 0, [0, 0], [false, false]],
 ]
 
 const B_LOG := [
@@ -227,18 +231,18 @@ const C_DRAWS := [
 const C_TASKS: Array[String] = ["ore", "tally"]
 
 const C_STATES := [
-	[2, 9, 1, "-", 11, 32, 2, 6, 30, 0, "-", 0, [0, 0]],
-	[3, 0, 2, "-", 23, 30, 3, 5, 30, 0, "-", 0, [0, 0]],
-	[4, 16, 3, "-", 24, 27, 5, 4, 30, 0, "-", 0, [0, 0]],
-	[5, 0, 4, "-", 36, 24, 7, 3, 30, 0, "-", 0, [0, 0]],
-	[6, 11, 5, "-", 37, 21, 8, 2, 30, 0, "-", 0, [0, 0]],
-	[7, 0, 6, 0, 50, 19, 12, 1, 30, 0, "small gang, 3, 0", 0, [0, 0]],
-	[8, 13, 6, 0, 21, 17, 12, 10, 40, 0, "small gang, 2, 0", 0, [0, 0]],
-	[9, 0, 6, 0, 33, 14, 13, 9, 40, 0, "small gang, 1, 0", 0, [0, 0]],
-	[10, 19, 6, "-", 36, 0, 14, 8, 40, 0, "-", 0, [0, 0]],
-	[11, 0, 6, "-", 47, 0, 16, 7, 40, 1, "-", 0, [0, 0]],
-	[12, 18, 6, "-", 50, 0, 18, 6, 40, 2, "-", 0, [0, 0]],
-	[13, 0, 6, "-", 62, 0, 19, 5, 40, 3, "-", 0, [0, 0]],
+	[2, 9, 1, "-", "-", "-", "-", 11, 32, 2, 6, 30, 0, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[3, 0, 2, "-", "-", "-", "-", 23, 30, 3, 5, 30, 0, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[4, 16, 3, "-", "-", "-", "-", 24, 27, 5, 4, 30, 0, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[5, 0, 4, "-", "-", "-", "-", 36, 24, 7, 3, 30, 0, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[6, 11, 5, "-", "-", "-", "-", 37, 21, 8, 2, 30, 0, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[7, 0, 6, 0, 0, "-", "-", 50, 19, 12, 1, 30, 0, "small gang, 3, 0", 0, [0, 0], 0, [0, 0], [false, false]],
+	[8, 13, 6, 0, 0, "-", "0/20", 21, 17, 12, 10, 40, 0, "small gang, 2, 0", 0, [0, 0], 0, [0, 0], [false, false]],
+	[9, 0, 6, 0, 0, "-", "0/20", 33, 14, 13, 9, 40, 0, "small gang, 1, 0", 0, [0, 0], 0, [0, 0], [false, false]],
+	[10, 19, 6, "-", 0, 0, "0/20", 36, 0, 14, 8, 40, 0, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[11, 0, 6, "-", 0, 0, "0/20", 47, 0, 16, 7, 40, 1, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[12, 18, 6, "-", 0, 0, "0/20", 50, 0, 18, 6, 40, 2, "-", 0, [0, 0], 0, [0, 0], [false, false]],
+	[13, 0, 6, "-", 0, 0, "0/20", 62, 0, 19, 5, 40, 3, "-", 0, [0, 0], 0, [0, 0], [false, false]],
 ]
 
 const C_LOG := [
@@ -312,21 +316,21 @@ const D_DRAWS := [
 const D_TASKS: Array[String] = ["quota", "harvest", "audit"]
 
 const D_STATES := [
-	[2, 10, 8, 0, 0, 53, 28, 26, 6, 30, 0, "small riot, 3, 0", 0, [0, 0, 0]],
-	[3, 0, 0, 1, 0, 66, 37, 26, 5, 30, 0, "small riot, 2, 0", 0, [0, 0, 0]],
-	[4, 11, 7, 2, 0, 69, 35, 32, 4, 30, 0, "small riot, 1, 0", 0, [0, 0, 0]],
-	[5, 0, 0, 3, 0, 84, 45, 32, 3, 30, 0, "small riot, 0, 1", 1, [0, 0, 0]],
-	[6, 0, 0, 4, 0, 85, 43, 34, 2, 30, 0, "small riot, 0, 2", 0, [0, 0, 3]],
-	[7, 7, 5, 4, 0, 86, 40, 36, 1, 30, 0, "small riot, 0, 3", 1, [0, 0, 2]],
-	[8, 7, 5, 4, 0, 57, 37, 36, 10, 40, 0, "small riot, 0, 4", 0, [3, 0, 1]],
-	[9, 7, 9, 4, 0, 60, 20, 38, 9, 40, 0, "small riot, 0, 5", 0, [2, 0, 0]],
-	[10, 7, 9, 5, 10, 63, 2, 40, 8, 40, 0, "small riot, 0, 6", 0, [1, 0, 0]],
-	[11, 7, 12, 5, 11, 64, 0, 41, 7, 40, 0, "small riot, 0, 7", 0, [0, 0, 0]],
-	[12, 11, 14, 5, "-", 67, 0, 42, 6, 40, 1, "-", 0, [0, 0, 0]],
-	[13, 14, 0, 5, "-", 69, 10, 42, 5, 40, 0, "-", 0, [0, 0, 0]],
-	[14, 0, 8, 5, "-", 84, 7, 43, 4, 40, 0, "-", 0, [0, 0, 0]],
-	[15, 2, 0, 5, "-", 86, 16, 43, 3, 40, 0, "-", 0, [0, 0, 0]],
-	[16, 14, 0, 5, "-", 88, 25, 45, 2, 40, 0, "-", 0, [0, 0, 0]],
+	[2, 10, 8, 0, 0, 0, "-", "-", 53, 28, 26, 6, 30, 0, "small riot, 3, 0", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[3, 0, 0, 1, 0, 0, "-", "-", 66, 37, 26, 5, 30, 0, "small riot, 2, 0", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[4, 11, 7, 2, 0, 0, "-", "-", 69, 35, 32, 4, 30, 0, "small riot, 1, 0", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[5, 0, 0, 3, 0, 0, "-", "-", 84, 45, 32, 3, 30, 0, "small riot, 0, 1", 1, [0, 0, 0], 0, [0, 0], [false, false]],
+	[6, 0, 0, 4, 0, 0, "-", "-", 85, 43, 34, 2, 30, 0, "small riot, 0, 2", 0, [0, 0, 3], 0, [0, 0], [false, false]],
+	[7, 7, 5, 4, 0, 0, "-", "-", 86, 40, 36, 1, 30, 0, "small riot, 0, 3", 1, [0, 0, 2], 0, [0, 0], [false, false]],
+	[8, 7, 5, 4, 0, 0, "-", "0/20", 57, 37, 36, 10, 40, 0, "small riot, 0, 4", 0, [3, 0, 1], 0, [0, 0], [false, false]],
+	[9, 7, 9, 4, 0, 0, "-", "0/20", 60, 20, 38, 9, 40, 0, "small riot, 0, 5", 0, [2, 0, 0], 0, [0, 0], [false, false]],
+	[10, 7, 9, 5, 10, 0, "-", "0/20", 63, 2, 40, 8, 40, 0, "small riot, 0, 6", 0, [1, 0, 0], 0, [0, 0], [false, false]],
+	[11, 7, 12, 5, 11, 0, "-", "0/20", 64, 0, 41, 7, 40, 0, "small riot, 0, 7", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[12, 11, 14, 5, "-", 0, 0, "0/20", 67, 0, 42, 6, 40, 1, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[13, 14, 0, 5, "-", 0, 0, "0/20", 69, 10, 42, 5, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[14, 0, 8, 5, "-", 0, 0, "0/20", 84, 7, 43, 4, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[15, 2, 0, 5, "-", 0, 0, "0/20", 86, 16, 43, 3, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[16, 14, 0, 5, "-", 0, 0, "0/20", 88, 25, 45, 2, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
 ]
 
 const D_LOG := [
@@ -390,6 +394,156 @@ const D_LOG := [
 	"Day 16: Strategos Korrath made 12 progress on Hydroponics Harvest",
 	"Day 16: Courtier Illyana made 3 progress on Hydroponics Harvest",
 	"Day 16: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+]
+
+const E_CONSTRUCTION_DRAWS := [
+	[2, 2, 2, 0.7265, 0.3126, 0.8206, 3],
+	[2, 0, 0, 0.3694, 0.4916, 0.7577, 1],
+	[0, 0, 1, 0.3550, 0.0523, 1, 0.0674, 0, 0],
+]
+
+const E_DRAWS := [
+	[[10, 10], [10, 6], [1, 2, 2], [0.0649, 0.4793, 0.1202], [0.2036]],
+	[[10, 10], [2, 5], [3, 2, 1], [], [0.2603]],
+	[[10, 10], [4, 3], [2, 1, 0], [], [0.6471]],
+	[[10, 10], [10, 5], [2, 2, 0], [], [0.8412]],
+	[[10, 3], [1, 1], [1, 2, 0], [0.6605], [0.3272]],
+	[[10, 3, 6, 3], [9, 3, 4, 2], [3, 1, 0], [0.8869, [1, 2]], [0.0344, 1]],
+	[[3, 10], [2, 10], [2, 2, 0], [0.3749], [0.5245]],
+	[[3, 10], [3, 4], [2, 2, 0], [0.5004], [0.5242]],
+	[[10, 6, 3], [5, 1, 2], [2, 2, 0], [0.8478], [0.9701]],
+	[[10, 6, 3], [5, 5, 1], [2, 1, 1], [0.7521], [0.5351]],
+	[[10, 3, 6, 3], [6, 1, 2, 2], [3, 1, 1], [0.7421], [0.9347]],
+	[[10, 3, 6, 3], [7, 2, 2, 1], [3, 2, 0], [0.1768], [0.5664]],
+	[[10, 3, 6, 3], [1, 1, 6, 2], [3, 1, 1], [0.4886], [0.4921]],
+	[[10, 3, 6, 3], [3, 2, 2, 2], [1, 1, 1], [0.5042], [0.2843]],
+	[[10, 3, 6, 3], [3, 2, 2, 3], [1, 2, 1], [0.0737, 0.5248, 0.4139, 0.8122], [0.3923]],
+	[[3, 10], [2, 9], [2, 1, 0], [], [0.4129]],
+	[[3, 10], [1, 9], [2, 2, 0], [0.1097], [0.1284]],
+	[[3, 10, 10], [2, 1, 7], [2, 1, 0], [0.6495], [0.5955]],
+	[[3, 10, 10], [1, 5, 7], [1, 2, 2], [0.9209], [0.7377]],
+	[[3, 10, 10], [1, 5, 7], [3, 2, 1], [0.3305], [0.5336]],
+	[[3, 10, 10], [2, 8, 1], [1, 1, 2], [0.6512], [0.6957]],
+	[[10, 10, 6, 3], [6, 3, 2, 2], [2, 1, 0], [0.9131], [0.0266, 0, 7]],
+]
+
+const E_TASKS: Array[String] = ["quota", "harvest", "audit"]
+
+const E_STATES := [
+	[2, 10, 6, 1, 0, 0, "-", "-", 51, 28, 22, 6, 30, 0, "large riot, 4, 0", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[3, 10, 8, 2, 5, 0, "-", "-", 54, 26, 23, 5, 30, 0, "large riot, 3, 0", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[4, 10, 12, 3, 8, 0, "-", "-", 56, 23, 23, 4, 30, 0, "large riot, 2, 0", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[5, 10, 0, 4, 13, 0, "-", "-", 58, 33, 23, 3, 30, 0, "large riot, 1, 0", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+	[6, 10, 0, 5, 14, 1, "-", "-", 59, 31, 23, 2, 30, 0, "large riot, 0, 1", 1, [0, 0, 0], 0, [0, 0], [false, false]],
+	[7, 10, 0, 5, 23, 0, "-", "-", 62, 28, 23, 1, 30, 0, "large riot, 0, 2", 0, [0, 3, 0], 15, [0, 0], [false, false]],
+	[8, 12, 0, 5, "-", 0, 0, "0/20", 34, 26, 23, 10, 40, 0, "-", 0, [0, 2, 0], 14, [0, 0], [false, false]],
+	[9, 0, 0, 5, "-", 0, 0, "4/20", 48, 24, 23, 9, 40, 0, "-", 0, [0, 1, 0], 13, [0, 0], [false, false]],
+	[10, 0, 0, 5, "-", 0, 0, "12/20", 50, 22, 23, 8, 40, 0, "-", 0, [0, 0, 0], 12, [0, 0], [false, false]],
+	[11, 0, 0, 5, "-", 0, 0, "0/30", 52, 19, 24, 7, 40, 0, "-", 0, [0, 0, 0], 11, [0, 1], [false, false]],
+	[12, 0, 0, 5, "-", 0, 0, "11/30", 55, 16, 25, 6, 40, 0, "-", 0, [0, 0, 0], 10, [0, 0], [false, true]],
+	[13, 0, 0, 5, "-", 0, 0, "23/30", 58, 14, 25, 5, 40, 0, "-", 0, [0, 0, 0], 9, [0, 0], [false, true]],
+	[14, 0, 0, 5, "-", 0, 0, "0/40", 61, 11, 26, 4, 40, 0, "-", 0, [0, 0, 0], 8, [0, 1], [false, true]],
+	[15, 0, 3, 5, "-", 0, 6, "0/40", 62, 8, 27, 8, 40, 0, "-", 0, [0, 0, 0], 7, [0, 0], [true, true]],
+	[16, 0, 6, 5, 0, 0, 13, "0/40", 63, 6, 28, 7, 40, 0, "small gang, 6, 0", 0, [0, 0, 0], 6, [0, 0], [true, true]],
+	[17, 0, 6, 5, 9, 0, 0, "0/40", 65, 3, 28, 6, 40, 0, "small gang, 5, 0", 0, [0, 0, 0], 5, [1, 0], [true, true]],
+	[18, 1, 0, 5, "-", 0, 0, "0/40", 67, 13, 28, 5, 40, 0, "-", 0, [0, 0, 0], 4, [0, 0], [true, true]],
+	[19, 3, 8, 5, "-", 0, 0, "0/40", 69, 10, 28, 4, 40, 0, "-", 0, [0, 0, 0], 3, [0, 0], [true, true]],
+	[20, 4, 0, 5, "-", 0, 0, "0/40", 70, 20, 30, 3, 40, 0, "-", 0, [0, 0, 0], 2, [0, 0], [true, true]],
+	[21, 10, 7, 5, "-", 0, 0, "0/40", 73, 18, 31, 2, 40, 0, "-", 0, [0, 0, 0], 1, [0, 0], [true, true]],
+	[22, 0, 8, 5, "-", 0, 0, "0/40", 86, 15, 33, 1, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [true, true]],
+	[23, 0, 14, 5, "-", 7, 0, "0/40", 48, 12, 40, 10, 40, 0, "-", 0, [0, 0, 0], 0, [0, 0], [false, false]],
+]
+
+const E_LOG := [
+	"Day 2: Administrator Vex made 10 progress on Foundry Quota",
+	"Day 2: Strategos Korrath made 6 progress on Hydroponics Harvest",
+	"Day 2: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 2: THREAT: A large riot is forming. It strikes in 4 days.",
+	"Day 2: NEW TASK: Informant Network is now available.",
+	"Day 3: Strategos Korrath made 2 progress on Hydroponics Harvest",
+	"Day 3: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 3: Administrator Vex made 5 progress on Put Down the Riot",
+	"Day 4: Strategos Korrath made 4 progress on Hydroponics Harvest",
+	"Day 4: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 4: Administrator Vex made 3 progress on Put Down the Riot",
+	"Day 5: Strategos Korrath made 10 progress on Hydroponics Harvest",
+	"Day 5: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+	"Day 5: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 5: Administrator Vex made 5 progress on Put Down the Riot",
+	"Day 6: Courtier Illyana made 1 progress on Test Action: Administrative Audit",
+	"Day 6: Task 'Test Action: Administrative Audit' completed!",
+	"Day 6: Administrator Vex made 1 progress on Put Down the Riot",
+	"Day 6: Strategos Korrath made 1 progress on Informant Network",
+	"Day 6: The large riot has broken out.",
+	"Day 6: The riot froze work. Paying tasks will not advance tomorrow.",
+	"Day 7: Administrator Vex made 9 progress on Put Down the Riot",
+	"Day 7: Strategos Korrath made 3 progress on Informant Network",
+	"Day 7: Courtier Illyana made 6 progress on Informant Network",
+	"Day 7: Task 'Informant Network' completed! Informants are active for 15 days.",
+	"Day 7: The riot injured Strategos Korrath, who cannot be assigned for 3 days.",
+	"Day 7: Merchant convoy arrives with trade opportunities.",
+	"Day 8: Courtier Illyana made 2 progress on Foundry Quota",
+	"Day 8: Administrator Vex made 10 progress on Put Down the Riot",
+	"Day 8: Task 'Put Down the Riot' completed!",
+	"Day 8: The large riot was put down after 2 days.",
+	"Day 8: NEW TASK: Court the Garrison is now available.",
+	"Day 8: Imperial tribute of 30 Materials paid.",
+	"Day 8: NEW TASK: Court the Noble Houses is now available.",
+	"Day 9: Courtier Illyana made 3 progress on Foundry Quota",
+	"Day 9: Task 'Foundry Quota' completed! +12 Materials.",
+	"Day 9: Administrator Vex made 4 progress on Court the Noble Houses",
+	"Day 10: Administrator Vex made 5 progress on Court the Noble Houses",
+	"Day 10: Courtier Illyana made 3 progress on Court the Noble Houses",
+	"Day 11: Administrator Vex made 5 progress on Court the Noble Houses",
+	"Day 11: Courtier Illyana made 6 progress on Court the Noble Houses",
+	"Day 11: Task 'Court the Noble Houses' completed! +1 nobles' favour.",
+	"Day 11: A nobles' favour was called in. The next tribute paid will not make the amount grow.",
+	"Day 12: Administrator Vex made 6 progress on Court the Noble Houses",
+	"Day 12: Strategos Korrath made 1 progress on Court the Noble Houses",
+	"Day 12: Courtier Illyana made 4 progress on Court the Noble Houses",
+	"Day 13: Administrator Vex made 7 progress on Court the Noble Houses",
+	"Day 13: Strategos Korrath made 2 progress on Court the Noble Houses",
+	"Day 13: Courtier Illyana made 3 progress on Court the Noble Houses",
+	"Day 14: Administrator Vex made 1 progress on Court the Noble Houses",
+	"Day 14: Strategos Korrath made 1 progress on Court the Noble Houses",
+	"Day 14: Courtier Illyana made 8 progress on Court the Noble Houses",
+	"Day 14: Task 'Court the Noble Houses' completed! +1 nobles' favour.",
+	"Day 14: A nobles' favour was called in. The tribute is due 5 days later.",
+	"Day 15: Administrator Vex made 3 progress on Hydroponics Harvest",
+	"Day 15: Strategos Korrath made 2 progress on Court the Garrison",
+	"Day 15: Courtier Illyana made 4 progress on Court the Garrison",
+	"Day 16: Administrator Vex made 3 progress on Hydroponics Harvest",
+	"Day 16: Strategos Korrath made 2 progress on Court the Garrison",
+	"Day 16: Courtier Illyana made 5 progress on Court the Garrison",
+	"Day 16: THREAT: A small underhive gang raid is forming. It strikes in 6 days.",
+	"Day 17: Strategos Korrath made 2 progress on Court the Garrison",
+	"Day 17: Task 'Court the Garrison' completed! +1 soldiers' favour.",
+	"Day 17: Administrator Vex made 9 progress on Stop the Gang Raid",
+	"Day 17: A soldiers' favour was called in. The garrison made 12 progress on Stop the Gang Raid.",
+	"Day 17: Task 'Stop the Gang Raid' completed!",
+	"Day 17: The small underhive gang raid was averted.",
+	"Day 18: Courtier Illyana made 1 progress on Foundry Quota",
+	"Day 18: Administrator Vex made 9 progress on Hydroponics Harvest",
+	"Day 18: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+	"Day 19: Courtier Illyana made 2 progress on Foundry Quota",
+	"Day 19: Administrator Vex made 1 progress on Hydroponics Harvest",
+	"Day 19: Strategos Korrath made 7 progress on Hydroponics Harvest",
+	"Day 20: Courtier Illyana made 1 progress on Foundry Quota",
+	"Day 20: Administrator Vex made 5 progress on Hydroponics Harvest",
+	"Day 20: Strategos Korrath made 7 progress on Hydroponics Harvest",
+	"Day 20: Task 'Hydroponics Harvest' completed! +12 Biologics.",
+	"Day 21: Courtier Illyana made 1 progress on Foundry Quota",
+	"Day 21: Administrator Vex made 5 progress on Foundry Quota",
+	"Day 21: Strategos Korrath made 7 progress on Hydroponics Harvest",
+	"Day 22: Courtier Illyana made 2 progress on Foundry Quota",
+	"Day 22: Administrator Vex made 8 progress on Foundry Quota",
+	"Day 22: Task 'Foundry Quota' completed! +12 Materials.",
+	"Day 22: Strategos Korrath made 1 progress on Hydroponics Harvest",
+	"Day 23: Strategos Korrath made 6 progress on Hydroponics Harvest",
+	"Day 23: Administrator Vex made 3 progress on Informant Network",
+	"Day 23: Courtier Illyana made 4 progress on Informant Network",
+	"Day 23: Imperial tribute of 40 Materials paid.",
+	"Day 23: Asteroid mining yields extra minerals!",
 ]
 
 const MISSED_DAY_2 := "Day 2: WARNING: Failed to pay Imperial tribute! Consequences incoming..."
@@ -478,6 +632,15 @@ func _injured_days(state: GameState) -> Array:
 	return days
 
 
+## The soldiers' favours, then the nobles'.
+func _favours(state: GameState) -> Array:
+	return [state.soldiers_favours, state.nobles_favours]
+
+
+func _delayed_and_held(state: GameState) -> Array:
+	return [state.tribute.is_delayed, state.tribute.is_held]
+
+
 ## The threat as the state tables write it, or "-" for none.
 func _threat_text(state: GameState) -> String:
 	if state.threat == null:
@@ -528,7 +691,8 @@ func _expect_all(rows: Array) -> String:
 func _check_new_game(label: String, state: GameState) -> String:
 	var tasks := []
 	for task in state.tasks:
-		tasks.append([task.id, task.progress, task.assigned_subordinates.duplicate(), task.is_response])
+		tasks.append([task.id, task.progress, task.assigned_subordinates.duplicate(),
+				task.is_response, task.grant])
 	return _expect_all([
 		[label + " day", state.day, 1],
 		[label + " resources", _amounts(state), [50, 30, 20]],
@@ -537,15 +701,23 @@ func _check_new_game(label: String, state: GameState) -> String:
 		[label + " starved", state.population.starved, false],
 		[label + " subordinates", _subordinate_ids(state), ["vex", "korrath", "illyana"]],
 		[label + " current tasks", _current_tasks(state), ["", "", ""]],
-		[label + " tasks", tasks, [["quota", 0, [], false], ["harvest", 0, [], false], ["audit", 0, [], false]]],
+		[label + " tasks", tasks, [["quota", 0, [], false, SimTask.Grant.NONE],
+				["harvest", 0, [], false, SimTask.Grant.NONE],
+				["audit", 0, [], false, SimTask.Grant.NONE]]],
+		[label + " has informants", state.has_task("informants"), false],
+		[label + " has garrison", state.has_task("garrison"), false],
+		[label + " has nobles", state.has_task("nobles"), false],
 		[label + " completed_tasks", state.completed_tasks.size(), 0],
 		[label + " events_log", state.events_log.size(), 0],
 		[label + " days until due", state.tribute.days_until_due, 7],
 		[label + " amount", state.tribute.amount, 30],
 		[label + " failed", state.tribute.failed, false],
+		[label + " delayed, held", _delayed_and_held(state), [false, false]],
 		[label + " threat", _threat_text(state), "-"],
 		[label + " frozen_days", state.frozen_days, 0],
 		[label + " injured_days", _injured_days(state), [0, 0, 0]],
+		[label + " informant_days", state.informant_days, 0],
+		[label + " favours", _favours(state), [0, 0]],
 		[label + " cause", state.game_over_cause(), NONE],
 		[label + " is_game_over", state.is_game_over(), false],
 	])
@@ -576,6 +748,10 @@ func test_t2_test_state_does_not_leak() -> String:
 
 func _second() -> Subordinate:
 	return Subordinate.new("second", "Second Administrator", _pool([10]), _pool([10]), _pool([10]))
+
+
+func _third() -> Subordinate:
+	return Subordinate.new("third", "Third Administrator", _pool([3]), _pool([3]), _pool([3]))
 
 
 ## The setup of T3 with these payouts, after its tested tick on day 3. Null if an
@@ -697,6 +873,8 @@ func test_t6_overdue_counter() -> String:
 		["T6 tribute lines", _lines_with(state, "tribute"), [PAID_DAY_2]],
 		["T6 days until due", state.tribute.days_until_due, 10],
 		["T6 amount", state.tribute.amount, 40],
+		["T6 log", Array(state.events_log), [PAID_DAY_2, NOBLES_DAY_2]],
+		["T6 tasks", _task_ids(state.tasks), ["nobles"]],
 	])
 	if error != "":
 		return error
@@ -711,6 +889,7 @@ func test_t6_overdue_counter() -> String:
 		["T6 missed, days until due", state.tribute.days_until_due, -1],
 		["T6 missed, amount", state.tribute.amount, 30],
 		["T6 missed, cause", state.game_over_cause(), TRIBUTE],
+		["T6 missed, tasks", _task_ids(state.tasks), []],
 	])
 
 
@@ -721,8 +900,7 @@ func test_t7_draw_table() -> String:
 	for seed_value in range(1, 101):
 		var state := _state()
 		state.subordinates.append(_second())
-		state.subordinates.append(
-				Subordinate.new("third", "Third Administrator", _pool([3]), _pool([3]), _pool([3])))
+		state.subordinates.append(_third())
 		state.add_task("a", "A", LOGISTICS, 100)
 		state.add_task("b", "B", LOGISTICS, 100)
 		state.add_task("c", "C", LOGISTICS, 8, "", -1, MINERALS, 1)
@@ -776,12 +954,27 @@ func _response_task(state: GameState) -> SimTask:
 	return null
 
 
+## The task in `tasks` with this id, or null.
+func _task(state: GameState, id: String) -> SimTask:
+	for task in state.tasks:
+		if task.id == id:
+			return task
+	return null
+
+
+## The progress of the task in `tasks` with this id, or "-" if it is not there.
+func _progress_of(state: GameState, id: String) -> Variant:
+	var task := _task(state, id)
+	if task == null:
+		return "-"
+	return task.progress
+
+
 ## A new game with seed 28, played for 40 ticks. Before each tick illyana answers
 ## a threat that nobody is on, and then everyone free and uninjured is assigned.
 ## Returns [label, value] rows, or an empty list if an assignment was refused.
 func _play_t8() -> Array:
 	var state := GameState.new(_rng(28))
-	var all_tasks := state.tasks.duplicate()
 	var materials_after_tribute := []
 	for tick in range(1, 41):
 		var response := _response_task(state)
@@ -798,9 +991,9 @@ func _play_t8() -> Array:
 		state.advance_tick()
 		if tick in [7, 17, 27, 37]:
 			materials_after_tribute.append(state.resources.materials)
-	var progress := []
-	for task: SimTask in all_tasks:
-		progress.append(task.progress)
+	var arrived_progress := []
+	for id: String in ["informants", "nobles", "garrison"]:
+		arrived_progress.append(_progress_of(state, id))
 	return [
 		["day", state.day],
 		["cause", state.game_over_cause()],
@@ -819,8 +1012,13 @@ func _play_t8() -> Array:
 		["raid lines", _lines_with(state, " struck ")],
 		["outbreak lines", _lines_with(state, "has broken out")],
 		["put-down lines", _lines_with(state, "was put down")],
+		["arrival lines", _lines_with(state, "NEW TASK: ")],
+		["tasks at the end", _task_ids(state.tasks)],
+		["progress of the tasks that arrived", arrived_progress],
+		["informant_days", state.informant_days],
+		["favours", _favours(state)],
 		["events_log", Array(state.events_log)],
-		["progress", progress],
+		["progress and workers", _progress_and_workers(state)],
 		["completed_tasks", _task_ids(state.completed_tasks)],
 		["rng.state", state.rng.state],
 	]
@@ -847,6 +1045,12 @@ func test_t8_same_seed_same_result() -> String:
 		["Day 21: The large underhive gang raid struck and took 30 Biologics."],
 		["Day 31: The large riot has broken out."],
 		["Day 33: The large riot was put down after 2 days."],
+		[
+			"Day 7: NEW TASK: Informant Network is now available.",
+			"Day 8: NEW TASK: Court the Noble Houses is now available.",
+			"Day 10: NEW TASK: Court the Garrison is now available.",
+		],
+		["quota", "harvest", "audit", "informants", "nobles", "garrison"], [0, 0, 0], 0, [0, 0],
 	]
 	for i in expected.size():
 		var error := _expect("T8 " + first[i][0], first[i][1], expected[i])
@@ -971,28 +1175,30 @@ func _check_tick_draws(label: String, rng: RandomNumberGenerator, rows: Array) -
 
 
 ## Ticks once per row of `states`, comparing every column after each tick.
-## `assignments` maps a tick to the [subordinate, task] pairs assigned after it.
+## `actions` maps a tick to what is done after it, as _do_all takes it.
 ## The game must be over, with this cause, from tick `over_from` on, or never if
 ## that is 0. `after_tick` is called with the tick and the state before those
-## assignments, and returns "" or a message.
-func _check_ticks(label: String, state: GameState, task_ids: Array[String], states: Array, assignments: Dictionary, over_from: int = 0, cause: GameState.GameOverCause = NONE, after_tick: Callable = Callable()) -> String:
+## actions, and returns "" or a message.
+func _check_ticks(label: String, state: GameState, task_ids: Array[String], states: Array, actions: Dictionary, over_from: int = 0, cause: GameState.GameOverCause = NONE, after_tick: Callable = Callable()) -> String:
 	# Completed tasks leave `tasks`, so keep hold of them from the start.
 	var by_id := {}
 	for task in state.tasks + state.completed_tasks:
 		by_id[task.id] = task
-	var columns: Array = ["day"] + Array(task_ids) + ["response", "Materials", "Biologics",
-			"Minerals", "days until due", "amount", "hungry days", "threat", "frozen", "injured"]
+	var columns: Array = ["day"] + Array(task_ids) + ["response", "informants", "garrison",
+			"nobles", "Materials", "Biologics", "Minerals", "days until due", "amount",
+			"hungry days", "threat", "frozen", "injured", "informant days", "favours",
+			"delayed, held"]
 	for tick in range(1, states.size() + 1):
 		state.advance_tick()
 		var actual := [state.day]
 		for id in task_ids:
 			actual.append(by_id[id].progress)
-		# Each threat has a new response task.
-		var response := _response_task(state)
-		if response == null:
-			actual.append("-")
-		else:
-			actual.append(response.progress)
+		# Each threat has a new response task, and the other three arrive later.
+		for id: String in ["response", "informants", "garrison"]:
+			actual.append(_progress_of(state, id))
+		# Finishing `nobles` raises what it needs.
+		var nobles := _task(state, "nobles")
+		actual.append("-" if nobles == null else "%d/%d" % [nobles.progress, nobles.required_progress])
 		actual.append_array(_amounts(state))
 		actual.append(state.tribute.days_until_due)
 		actual.append(state.tribute.amount)
@@ -1000,6 +1206,9 @@ func _check_ticks(label: String, state: GameState, task_ids: Array[String], stat
 		actual.append(_threat_text(state))
 		actual.append(state.frozen_days)
 		actual.append(_injured_days(state))
+		actual.append(state.informant_days)
+		actual.append(_favours(state))
+		actual.append(_delayed_and_held(state))
 		if states[tick - 1].size() != columns.size():
 			return "%s: row %d of the table has the wrong number of columns" % [label, tick]
 		for i in columns.size():
@@ -1014,10 +1223,38 @@ func _check_ticks(label: String, state: GameState, task_ids: Array[String], stat
 			var extra_error: String = after_tick.call(tick, state)
 			if extra_error != "":
 				return extra_error
-		var refused := _assign_all("%s after tick %d" % [label, tick], state, assignments.get(tick, []))
-		if refused != "":
-			return refused
+		var action_error := _do_all("%s after tick %d" % [label, tick], state, actions.get(tick, []))
+		if action_error != "":
+			return action_error
 	return ""
+
+
+## Does each action in turn: a [subordinate, task] assignment, or a
+## [method, values] call as _check_call takes it. Returns "" if all were accepted.
+func _do_all(label: String, state: GameState, actions: Array) -> String:
+	for action: Array in actions:
+		var error := _check_call(label, state, action[0], action[1]) if action[1] is Array \
+				else _assign_all(label, state, [action])
+		if error != "":
+			return error
+	return ""
+
+
+## Calls in a favour, which must be accepted and make no draws. `expected` is what
+## the state must be straight after it: day, favours, days until due, amount,
+## delayed and held, the threat, the progress of the response task, and vex's task.
+func _check_call(label: String, state: GameState, method: String, expected: Array) -> String:
+	var rng_state := state.rng.state
+	var accepted: bool = state.call(method)
+	return _expect_all([
+		["%s, %s()" % [label, method], accepted, true],
+		["%s, rng.state after %s()" % [label, method], state.rng.state, rng_state],
+		["%s, values after %s()" % [label, method], [
+			state.day, _favours(state), state.tribute.days_until_due, state.tribute.amount,
+			_delayed_and_held(state), _threat_text(state), _progress_of(state, "response"),
+			state.subordinates[0].current_task,
+		], expected],
+	])
 
 
 ## Makes each [subordinate, task] assignment in turn. Returns "" if all were
@@ -1217,6 +1454,45 @@ func _check_d_workers(tick: int, state: GameState) -> String:
 	])
 
 
+func test_t35_scenario_e() -> String:
+	var by_hand := _rng(977)
+	var error := _check_construction_draws("T35", by_hand, E_CONSTRUCTION_DRAWS)
+	if error == "":
+		error = _check_tick_draws("T35", by_hand, E_DRAWS)
+	if error != "":
+		return error
+
+	var state := GameState.new(_rng(977))
+	error = _assign_all("T35 at the start", state,
+			[["vex", "quota"], ["korrath", "harvest"], ["illyana", "audit"]])
+	if error == "":
+		error = _check_ticks("T35", state, E_TASKS, E_STATES, {
+			1: [["vex", "response"]],
+			4: [["korrath", "informants"]],
+			5: [["illyana", "informants"]],
+			6: [["illyana", "quota"]],
+			7: [["vex", "nobles"]],
+			8: [["illyana", "nobles"]],
+			9: [["korrath", "nobles"]],
+			10: [["call_in_tribute_hold", [11, [0, 0], 7, 40, [false, true], "-", "-", ""]],
+					["vex", "nobles"], ["korrath", "nobles"], ["illyana", "nobles"]],
+			13: [["call_in_tribute_delay", [14, [0, 0], 9, 40, [true, true], "-", "-", ""]],
+					["vex", "harvest"], ["korrath", "garrison"], ["illyana", "garrison"]],
+			15: [["vex", "response"]],
+			16: [["call_in_garrison", [17, [0, 0], 6, 40, [true, true], "-", "-", ""]],
+					["vex", "harvest"], ["korrath", "harvest"], ["illyana", "quota"]],
+			17: [["vex", "harvest"], ["korrath", "harvest"]],
+			19: [["vex", "quota"], ["korrath", "harvest"]],
+			21: [["vex", "informants"], ["illyana", "informants"]],
+		})
+	if error == "":
+		error = _check_end("T35", state, E_LOG, ["audit"], by_hand)
+	if error != "":
+		return error
+	return _expect("T35 tasks at the end", _workers(state), [["quota", []], ["harvest", ["korrath"]],
+			["informants", ["vex", "illyana"]], ["garrison", []], ["nobles", []]])
+
+
 ## Ticks ten times after the end of the game. Every column stays as in `row`.
 func _check_ten_more_ticks(label: String, state: GameState, task_ids: Array[String], row: Array, cause: GameState.GameOverCause) -> String:
 	var same_rows := []
@@ -1309,9 +1585,6 @@ func test_t14_failing_tick() -> String:
 
 ## Everything that must stay the same after game over, as [label, value] rows.
 func _snapshot(state: GameState) -> Array:
-	var tasks := []
-	for task in state.tasks:
-		tasks.append([task.id, task.progress, task.assigned_subordinates.duplicate()])
 	var subordinates := []
 	for subordinate in state.subordinates:
 		subordinates.append([subordinate.id, subordinate.current_task, subordinate.injured_days])
@@ -1320,6 +1593,7 @@ func _snapshot(state: GameState) -> Array:
 		["days until due", state.tribute.days_until_due],
 		["amount", state.tribute.amount],
 		["failed", state.tribute.failed],
+		["delayed, held", _delayed_and_held(state)],
 		["population size", state.population.size],
 		["hungry_days", state.population.hungry_days],
 		["starved", state.population.starved],
@@ -1327,7 +1601,9 @@ func _snapshot(state: GameState) -> Array:
 		["resources", _amounts(state)],
 		["threat", _threat_text(state)],
 		["frozen_days", state.frozen_days],
-		["tasks", tasks],
+		["informant_days", state.informant_days],
+		["favours", _favours(state)],
+		["tasks", _progress_and_workers(state)],
 		["completed_tasks", _task_ids(state.completed_tasks)],
 		["subordinates", subordinates],
 		["events_log", state.events_log.duplicate()],
@@ -1335,16 +1611,24 @@ func _snapshot(state: GameState) -> Array:
 	]
 
 
+## Compares _snapshot with an earlier one.
+func _check_as_noted(label: String, state: GameState, noted: Array) -> String:
+	var now := _snapshot(state)
+	for i in noted.size():
+		var error := _expect("%s, %s" % [label, noted[i][0]], now[i][1], noted[i][1])
+		if error != "":
+			return error
+	return ""
+
+
 ## Ticks this many times. Everything in _snapshot must stay as it was.
 func _check_nothing_changes(label: String, state: GameState, ticks: int) -> String:
 	var noted := _snapshot(state)
 	for tick in range(1, ticks + 1):
 		state.advance_tick()
-		var now := _snapshot(state)
-		for i in noted.size():
-			var error := _expect("%s extra tick %d, %s" % [label, tick, noted[i][0]], now[i][1], noted[i][1])
-			if error != "":
-				return error
+		var error := _check_as_noted("%s extra tick %d" % [label, tick], state, noted)
+		if error != "":
+			return error
 	return ""
 
 
@@ -1817,3 +2101,337 @@ func _progress_and_workers(state: GameState) -> Array:
 		rows.append([task.id, task.progress, task.required_progress,
 				task.assigned_subordinates.duplicate()])
 	return rows
+
+
+# Informants, favours and arrivals within the day.
+
+## Adds `garrison` or `nobles` as in hub/specs/favours.md, F1. Logs nothing.
+func _add_courting_task(state: GameState, id: String, progress: int = 0) -> void:
+	if id == "garrison":
+		state.add_task("garrison", "Court the Garrison", INTELLIGENCE, 15,
+				"Win a favour from the soldiers of the garrison", -1, -1, 0, false,
+				SimTask.Grant.SOLDIERS_FAVOUR)
+	else:
+		state.add_task("nobles", "Court the Noble Houses", INTELLIGENCE, 20,
+				"Win a favour from the noble houses", -1, -1, 0, false, SimTask.Grant.NOBLES_FAVOUR)
+	state.tasks[-1].progress = progress
+
+
+func test_t30_the_stage_d_day() -> String:
+	var by_hand := _rng(361)
+	var error := _check_tick_draws("T30", by_hand,
+			[[[6, 10, 3], [1, 4, 1], [2, 1, 1], [0.0464, 0.3467, 0.8901], [0.0433, 1]]])
+	if error != "":
+		return error
+
+	# [progress of informants, informant_days after, threat, informants after,
+	# second's task after, log]
+	for case: Array in [
+		[9, 15, "small riot, 6, 0", ["informants", 0, 10, []], "", [
+			"Day 3: Test Administrator made 1 progress on Stop the Bandit Raid",
+			"Day 3: Task 'Stop the Bandit Raid' completed!",
+			"Day 3: The small outland bandit raid was averted.",
+			"Day 3: Second Administrator made 4 progress on Informant Network",
+			"Day 3: Task 'Informant Network' completed! Informants are active for 15 days.",
+			"Day 3: Third Administrator made 1 progress on Forge",
+			"Day 3: NEW TASK: Court the Garrison is now available.",
+			"Day 3: THREAT: A small riot is forming. It strikes in 6 days.",
+			"Day 3: Imperial tribute of 30 Materials paid.",
+			"Day 3: NEW TASK: Court the Noble Houses is now available.",
+			"Day 3: Merchant convoy arrives with trade opportunities.",
+		]],
+		[0, 0, "small riot, 3, 0", ["informants", 4, 10, ["second"]], "informants", [
+			"Day 3: Test Administrator made 1 progress on Stop the Bandit Raid",
+			"Day 3: Task 'Stop the Bandit Raid' completed!",
+			"Day 3: The small outland bandit raid was averted.",
+			"Day 3: Second Administrator made 4 progress on Informant Network",
+			"Day 3: Third Administrator made 1 progress on Forge",
+			"Day 3: NEW TASK: Court the Garrison is now available.",
+			"Day 3: THREAT: A small riot is forming. It strikes in 3 days.",
+			"Day 3: Imperial tribute of 30 Materials paid.",
+			"Day 3: NEW TASK: Court the Noble Houses is now available.",
+			"Day 3: Merchant convoy arrives with trade opportunities.",
+		]],
+	]:
+		var label := "T30 informants at %d, " % case[0]
+		var state := _state_with_threat(SMALL_BANDIT_SEED, true)
+		state.subordinates.append(_third())
+		state.add_task("forge", "Forge", LOGISTICS, 10, "", -1, MATERIALS, 5)
+		_set_resources(state, 50, 30, 20)
+		state.tribute.days_until_due = 1
+		state.informant_days = 1
+		_task(state, "response").progress = 11
+		_task(state, "informants").progress = case[0]
+		error = _assign_all(label, state,
+				[["agent", "response"], ["second", "informants"], ["third", "forge"]])
+		if error != "":
+			return error
+		state.rng.seed = 361
+		state.advance_tick()
+		error = _expect_all([
+			[label + "informant_days", state.informant_days, case[1]],
+			[label + "threat", _threat_text(state), case[2]],
+			[label + "log", Array(state.events_log), case[5]],
+			[label + "tasks", _progress_and_workers(state), [
+				case[3], ["forge", 1, 10, ["third"]], ["garrison", 0, 15, []],
+				["response", 0, 12, []], ["nobles", 0, 20, []],
+			]],
+			[label + "current tasks", _current_tasks(state), ["", case[4], "forge"]],
+			[label + "day", state.day, 3],
+			[label + "resources", _amounts(state), [22, 27, 21]],
+			[label + "days until due", state.tribute.days_until_due, 10],
+			[label + "amount", state.tribute.amount, 40],
+			[label + "favours", _favours(state), [0, 0]],
+			[label + "completed_tasks", _task_ids(state.completed_tasks), []],
+			[label + "rng.state", state.rng.state, by_hand.state],
+			[label + "next draw", state.rng.randi_range(1, 1000), 324],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t31_a_nobles_favour_on_tribute_day() -> String:
+	var hold_line := "Day 2: A nobles' favour was called in. The next tribute paid will not make the amount grow."
+	# [name, Materials, is_held before, last line of the tick, days until due,
+	# amount, cause, whether the hold is accepted, next draw]
+	for case: Array in [
+		["paid", 50, false, PAID_DAY_2, 10, 40, NONE, true, 52],
+		["paid with a hold", 50, true, PAID_DAY_2, 10, 30, NONE, true, 52],
+		["missed", 20, false, MISSED_DAY_2, 0, 30, TRIBUTE, false, 926],
+	]:
+		var label := "T31 %s, " % case[0]
+		var state := _state()
+		_add_courting_task(state, "nobles", 19)
+		state.resources.materials = case[1]
+		state.tribute.is_held = case[2]
+		state.tribute.days_until_due = 1
+		var error := _assign_all(label, state, [["agent", "nobles"]])
+		if error != "":
+			return error
+		state.rng.seed = 1
+		state.advance_tick()
+		var log_lines := [
+			"Day 2: Test Administrator made 4 progress on Court the Noble Houses",
+			"Day 2: Task 'Court the Noble Houses' completed! +1 nobles' favour.",
+			case[3],
+		]
+		error = _expect_all([
+			[label + "log", Array(state.events_log), log_lines],
+			[label + "resources", _amounts(state), [21, 28, 21]],
+			[label + "favours", _favours(state), [0, 1]],
+			[label + "days until due", state.tribute.days_until_due, case[4]],
+			[label + "amount", state.tribute.amount, case[5]],
+			[label + "is_held", state.tribute.is_held, false],
+			[label + "cause", state.game_over_cause(), case[6]],
+			[label + "tasks", _progress_and_workers(state), [["nobles", 0, 30, []]]],
+		])
+		if error != "":
+			return error
+
+		var rng_state := state.rng.state
+		var accepted := state.call_in_tribute_hold()
+		error = _expect_all([
+			[label + "call_in_tribute_hold()", accepted, case[7]],
+			[label + "is_held after the call", state.tribute.is_held, case[7]],
+			[label + "favours after the call", _favours(state), [0, 0] if case[7] else [0, 1]],
+			[label + "log after the call", Array(state.events_log),
+					log_lines + ([hold_line] if case[7] else [])],
+			[label + "rng.state after the call", state.rng.state, rng_state],
+			[label + "next draw", state.rng.randi_range(1, 1000), case[8]],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t32_a_soldiers_favour_on_the_strike_day() -> String:
+	var garrison_lines := [
+		"Day 3: Test Administrator made 4 progress on Court the Garrison",
+		"Day 3: Task 'Court the Garrison' completed! +1 soldiers' favour.",
+	]
+	# [name, threat seed, resources, threat after the tick, whether the call is
+	# accepted, soldiers' favours after it, frozen_days after it, rest of the log
+	# of the tick, lines of the call, next draw]
+	for case: Array in [
+		["bandit raid", SMALL_BANDIT_SEED, [36, 28, 21], "-", false, 1, 0, [RAID_DAY_3], [], 926],
+		["riot", SMALL_RIOT_SEED, [51, 28, 21], "small riot, 0, 1", true, 0, 1, [
+			"Day 3: The small riot has broken out.",
+			"Day 3: The riot froze work. Paying tasks will not advance tomorrow.",
+		], [
+			"Day 3: A soldiers' favour was called in. The garrison made 12 progress on Put Down the Riot.",
+			"Day 3: Task 'Put Down the Riot' completed!",
+			"Day 3: The small riot was put down after 1 day.",
+		], 52],
+	]:
+		var label := "T32 %s, " % case[0]
+		var state := _state_with_threat(case[1])
+		_add_courting_task(state, "garrison", 14)
+		_set_resources(state, 50, 30, 20)
+		state.threat.days_left = 1
+		var error := _assign_all(label, state, [["agent", "garrison"]])
+		if error != "":
+			return error
+		state.rng.seed = 1
+		state.advance_tick()
+		error = _expect_all([
+			[label + "log", Array(state.events_log), garrison_lines + case[7]],
+			[label + "resources", _amounts(state), case[2]],
+			[label + "threat", _threat_text(state), case[3]],
+			[label + "favours", _favours(state), [1, 0]],
+		])
+		if error != "":
+			return error
+
+		var rng_state := state.rng.state
+		var accepted := state.call_in_garrison()
+		error = _expect_all([
+			[label + "call_in_garrison()", accepted, case[4]],
+			[label + "favours after the call", _favours(state), [case[5], 0]],
+			[label + "threat after the call", _threat_text(state), "-"],
+			[label + "frozen_days after the call", state.frozen_days, case[6]],
+			[label + "tasks after the call", _task_ids(state.tasks), ["informants", "garrison"]],
+			[label + "log after the call", Array(state.events_log), garrison_lines + case[7] + case[8]],
+			[label + "rng.state after the call", state.rng.state, rng_state],
+			[label + "next draw", state.rng.randi_range(1, 1000), case[9]],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t33_a_famine_on_the_day_a_threat_is_averted() -> String:
+	var averted_lines := [
+		"Day 3: Test Administrator made 4 progress on Stop the Bandit Raid",
+		"Day 3: Task 'Stop the Bandit Raid' completed!",
+		"Day 3: The small outland bandit raid was averted.",
+		GARRISON_DAY_3,
+	]
+	# [Biologics, cause, resources, hungry_days, days until due, amount, tasks, rest
+	# of the log, next draw]
+	for case: Array in [
+		[0, FAMINE, [1001, 0, 21], 3, 0, 30, ["informants", "garrison"], [
+			"Day 3: The city went hungry. It needed 4 Biologics and had 2.",
+			"Day 3: FAMINE: The city has starved.",
+		], 490],
+		[5, NONE, [971, 3, 21], 0, 10, 40, ["informants", "garrison", "nobles"], [
+			"Day 3: Imperial tribute of 30 Materials paid.",
+			NOBLES_DAY_3,
+		], 52],
+	]:
+		var label := "T33 Biologics %d, " % case[0]
+		var state := _state_with_threat(SMALL_BANDIT_SEED)
+		_set_resources(state, 1000, case[0], 20)
+		state.population.hungry_days = 2
+		state.tribute.days_until_due = 1
+		state.informant_days = 5
+		_task(state, "response").progress = 11
+		var error := _assign_all(label, state, [["agent", "response"]])
+		if error != "":
+			return error
+		state.rng.seed = 1
+		state.advance_tick()
+		error = _expect_all([
+			[label + "log", Array(state.events_log), averted_lines + case[7]],
+			[label + "cause", state.game_over_cause(), case[1]],
+			[label + "resources", _amounts(state), case[2]],
+			[label + "hungry_days", state.population.hungry_days, case[3]],
+			[label + "days until due", state.tribute.days_until_due, case[4]],
+			[label + "amount", state.tribute.amount, case[5]],
+			[label + "threat", _threat_text(state), "-"],
+			[label + "informant_days", state.informant_days, 4],
+			[label + "tasks", _task_ids(state.tasks), case[6]],
+			[label + "next draw", state.rng.randi_range(1, 1000), case[8]],
+		])
+		if error != "":
+			return error
+	return ""
+
+
+## Asks whether each favour can be called in, and calls each one in. All six must
+## return false and leave everything as noted.
+func _check_calls_refused(label: String, state: GameState, noted: Array) -> String:
+	for method: String in [
+		"can_call_in_garrison", "can_call_in_tribute_delay", "can_call_in_tribute_hold",
+		"call_in_garrison", "call_in_tribute_delay", "call_in_tribute_hold",
+	]:
+		var error := _expect("%s, %s()" % [label, method], state.call(method), false)
+		if error == "":
+			error = _check_as_noted("%s after %s()" % [label, method], state, noted)
+		if error != "":
+			return error
+	return ""
+
+
+func test_t34_nothing_can_be_called_in_after_the_end() -> String:
+	# [cause, Materials, Biologics, hungry_days, resources after, threat, log]
+	for case: Array in [
+		[TRIBUTE, 0, 30, 0, [1, 27, 21], "small bandit, 2, 0", [
+			"Day 3: WARNING: Failed to pay Imperial tribute! Consequences incoming...",
+		]],
+		[FAMINE, 50, 0, 2, [51, 0, 21], "small bandit, 3, 0", [
+			"Day 3: The city went hungry. It needed 4 Biologics and had 1.",
+			"Day 3: FAMINE: The city has starved.",
+		]],
+	]:
+		var label := "T34 %s" % ("tribute" if case[0] == TRIBUTE else "famine")
+		var first := _state_with_threat(SMALL_BANDIT_SEED, true)
+		_add_courting_task(first, "garrison")
+		_add_courting_task(first, "nobles")
+		first.soldiers_favours = 1
+		first.nobles_favours = 2
+		first.informant_days = 5
+		first.tribute.days_until_due = 1
+		_set_resources(first, case[1], case[2], 20)
+		first.population.hungry_days = case[3]
+		first.rng.seed = 1
+		first.advance_tick()
+		var error := _expect_all([
+			[label + ", cause", first.game_over_cause(), case[0]],
+			[label + ", resources", _amounts(first), case[4]],
+			[label + ", threat", _threat_text(first), case[5]],
+			[label + ", log", Array(first.events_log), case[6]],
+			[label + ", informant_days", first.informant_days, 4],
+			[label + ", favours", _favours(first), [1, 2]],
+			[label + ", days until due", first.tribute.days_until_due, 0],
+			[label + ", amount", first.tribute.amount, 30],
+			[label + ", delayed, held", _delayed_and_held(first), [false, false]],
+		])
+		if error != "":
+			return error
+
+		first.add_task("later", "Later", LOGISTICS, 10)
+		error = _assign_all(label, first, [["agent", "later"], ["second", "response"]])
+		if error != "":
+			return error
+		var noted := _snapshot(first)
+		error = _check_calls_refused(label, first, noted)
+		if error != "":
+			return error
+		for tick in range(1, 11):
+			var tick_label := "%s extra tick %d" % [label, tick]
+			first.advance_tick()
+			error = _check_as_noted(tick_label, first, noted)
+			if error == "":
+				error = _check_calls_refused(tick_label, first, noted)
+			if error != "":
+				return error
+
+		var second := GameState.new(first.rng)
+		error = _check_new_game(label + ", second game's", second)
+		if error != "":
+			return error
+		second.advance_tick()
+		error = _expect_all([
+			[label + ", second game's log", Array(second.events_log), []],
+			[label + ", second game's tasks", _task_ids(second.tasks), ["quota", "harvest", "audit"]],
+			[label + ", second game's resources", _amounts(second), [51, 28, 22]],
+			[label + ", second game's next draw", second.rng.randi_range(1, 1000), 972],
+			[label + ", first game's day", first.day, 3],
+			[label + ", first game is still over", first.game_over_cause(), case[0]],
+			[label + ", first game's favours", _favours(first), [1, 2]],
+			[label + ", first game's informant_days", first.informant_days, 4],
+		])
+		if error != "":
+			return error
+	return ""
