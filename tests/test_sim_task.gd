@@ -47,7 +47,14 @@ func test_t1_defaults() -> String:
 		"payout_amount": 0,
 		"is_paying": false,
 		"is_response": false,
+		"grant": SimTask.Grant.NONE,
 	})
+
+
+## The order is fixed by K1.
+func test_k1_grants() -> String:
+	return _expect("K1 Grant", SimTask.Grant,
+			{"NONE": 0, "INFORMANTS": 1, "SOLDIERS_FAVOUR": 2, "NOBLES_FAVOUR": 3})
 
 
 func test_k3_all_arguments_of_a_skill_task() -> String:
@@ -100,7 +107,32 @@ func test_k3_all_arguments_of_a_response_task() -> String:
 		"payout_amount": 0,
 		"is_paying": false,
 		"is_response": true,
+		"grant": SimTask.Grant.NONE,
 	})
+
+
+func test_k3_all_arguments_of_a_granting_task() -> String:
+	for grant: SimTask.Grant in [SimTask.Grant.INFORMANTS, SimTask.Grant.SOLDIERS_FAVOUR,
+			SimTask.Grant.NOBLES_FAVOUR]:
+		var task := SimTask.new("g", "G", INTELLIGENCE, 20, "Text", -1, -1, 0, false, grant)
+		var error := _check_fields("K3 grant %d" % grant, task, {
+			"id": "g",
+			"name": "G",
+			"area": 2,
+			"progress": 0,
+			"required_progress": 20,
+			"assigned_subordinates": [],
+			"description": "Text",
+			"duration_ticks": -1,
+			"payout_type": -1,
+			"payout_amount": 0,
+			"is_paying": false,
+			"is_response": false,
+			"grant": grant,
+		})
+		if error != "":
+			return error
+	return ""
 
 
 ## Only the amount decides it.

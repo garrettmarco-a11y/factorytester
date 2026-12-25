@@ -1,5 +1,5 @@
 extends RefCounted
-## Tests T1 to T6 and T8 to T16 of hub/specs/imperial-tribute.md.
+## Tests T1 to T6 and T8 to T20 of hub/specs/imperial-tribute.md.
 ## T7 is checked by reading the code.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
@@ -26,6 +26,11 @@ func _fields(t: ImperialTribute) -> Array:
 	return [t.days_until_due, t.amount, t.failed]
 
 
+## The spec's "Fields" of Stage D.
+func _calls(t: ImperialTribute) -> Array:
+	return [t.is_delayed, t.is_held]
+
+
 ## Returns "" if equal, or a message starting with the label.
 func _expect(label: String, actual: Variant, expected: Variant) -> String:
 	if actual == expected:
@@ -34,19 +39,23 @@ func _expect(label: String, actual: Variant, expected: Variant) -> String:
 
 
 func test_t1_starting_values() -> String:
-	var error := _expect("T1 [first days, first amount, interval, growth]",
+	var error := _expect("T1 [first days, first amount, interval, growth, delay]",
 			[Balance.FIRST_TRIBUTE_DAYS, Balance.FIRST_TRIBUTE_AMOUNT,
-			Balance.TRIBUTE_INTERVAL, Balance.TRIBUTE_GROWTH], [7, 30, 10, 10])
+			Balance.TRIBUTE_INTERVAL, Balance.TRIBUTE_GROWTH, Balance.TRIBUTE_DELAY_DAYS],
+			[7, 30, 10, 10, 5])
 	if error != "":
 		return error
 	var first := ImperialTribute.new()
-	error = _expect("T1 start", _fields(first), [7, 30, false])
+	error = _expect("T1 start", _fields(first) + _calls(first), [7, 30, false, false, false])
 	if error != "":
 		return error
 	first.days_until_due = 3
 	first.amount = 99
 	first.failed = true
-	return _expect("T1 second object", _fields(ImperialTribute.new()), [7, 30, false])
+	first.is_delayed = true
+	first.is_held = true
+	var second := ImperialTribute.new()
+	return _expect("T1 second object", _fields(second) + _calls(second), [7, 30, false, false, false])
 
 
 func test_t2_countdown() -> String:
@@ -367,4 +376,95 @@ func test_t16_hungry_but_not_starving() -> String:
 					[case[1], case[2], [case[3]]])
 			if error != "":
 				return error
+	return ""
+
+
+# Delay and hold. The pairs are [is_delayed, is_held].
+
+const PAIRS := [[false, false], [true, false], [false, true], [true, true]]
+
+
+func _tribute(days: int, amount: int, pair: Array) -> ImperialTribute:
+	var t := ImperialTribute.new()
+	t.days_until_due = days
+	t.amount = amount
+	t.is_delayed = pair[0]
+	t.is_held = pair[1]
+	return t
+
+
+func test_t17_delay() -> String:
+	for row in [[10, 15], [5, 10], [4, 9], [3, 8], [2, 7], [1, 6]]:
+		var t := ImperialTribute.new()
+		t.days_until_due = row[0]
+		t.delay()
+		var error := _expect("T17 %d days" % row[0], [_fields(t), _calls(t)],
+				[[row[1], 30, false], [true, false]])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t18_hold() -> String:
+	var held := ImperialTribute.new()
+	held.hold()
+	var error := _expect("T18 hold", [_fields(held), _calls(held)], [[7, 30, false], [false, true]])
+	if error != "":
+		return error
+	var hold_first := _tribute(3, 30, [false, false])
+	hold_first.hold()
+	hold_first.delay()
+	var delay_first := _tribute(3, 30, [false, false])
+	delay_first.delay()
+	delay_first.hold()
+	for t: ImperialTribute in [hold_first, delay_first]:
+		error = _expect("T18 both", [_fields(t), _calls(t)], [[8, 30, false], [true, true]])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t19_paid_and_missed_with_the_fields_set() -> String:
+	var amounts_after_paying := [50, 50, 40, 40]
+	for i in PAIRS.size():
+		var pair: Array = PAIRS[i]
+		var paid := _tribute(0, 40, pair)
+		var error := _check_handle("T19 %s" % [pair], paid, 18,
+				[40, 0, 10, amounts_after_paying[i], false, PAID % [18, 40]])
+		if error == "":
+			error = _expect("T19 %s, fields after paying" % [pair], _calls(paid), [false, false])
+		if error != "":
+			return error
+		var missed := _tribute(0, 40, pair)
+		error = _check_handle("T19 %s" % [pair], missed, 18, [39, 39, 0, 40, true, MISSED % 18])
+		if error == "":
+			error = _expect("T19 %s, fields after a miss" % [pair], _calls(missed), pair)
+		if error != "":
+			return error
+
+	var t := ImperialTribute.new()
+	var s := _stockpile(200)
+	t.hold()
+	var rows := []
+	for day in [8, 18, 28]:
+		rows.append([t.handle(s, day), t.amount, s.materials])
+	return _expect("T19 one hold, [line, amount, Materials]", rows, [
+		[PAID % [8, 30], 30, 170],
+		[PAID % [18, 30], 40, 140],
+		[PAID % [28, 40], 50, 100],
+	])
+
+
+func test_t20_the_alert_does_not_look_at_the_fields() -> String:
+	for pair: Array in PAIRS:
+		for days in [8, 4, 3, 2]:
+			for materials in [29, 30]:
+				var t := _tribute(days, 30, pair)
+				var s := _stockpile(materials)
+				var alert := t.is_low_materials_alert(s)
+				var error := _expect("T20 %s, %d days, %d Materials" % [pair, days, materials],
+						[alert, _fields(t), _calls(t), _amounts(s)],
+						[days == 3 and materials == 29, [days, 30, false], pair, [materials, 30, 20]])
+				if error != "":
+					return error
 	return ""

@@ -1,8 +1,9 @@
 class_name Balance
 extends RefCounted
-## The balance numbers of Stage B and Stage C, for the owner to tune.
-## Rules: hub/specs/resources.md, R7, for the economy, and hub/specs/threats.md,
-## "The balance numbers", for threats. No other script repeats one of these.
+## The balance numbers of Stages B, C and D, for the owner to tune.
+## Rules: hub/specs/resources.md, R7, for the economy, hub/specs/threats.md,
+## "The balance numbers", for threats, and hub/specs/favours.md, "Balance", for
+## informants and favours. No other script repeats one of these.
 
 ## Progress needed to finish Foundry Quota.
 const QUOTA_PROGRESS := 15
@@ -24,7 +25,7 @@ const FIRST_TRIBUTE_DAYS := 7
 const FIRST_TRIBUTE_AMOUNT := 30
 ## Days from a paid tribute to the next one.
 const TRIBUTE_INTERVAL := 10
-## Materials added to the amount due after each paid tribute.
+## Materials added to the amount due after each paid tribute that is not held.
 const TRIBUTE_GROWTH := 10
 ## Chance that a threat forms on a day with a full meal.
 const THREAT_CHANCE := 0.08
@@ -38,9 +39,11 @@ const RIOT_SHARE_HUNGRY := 0.75
 const GANG_SHARE := 0.5
 ## Share of threats that are large. The rest are small.
 const LARGE_SHARE := 0.3
-## Days from the announcement of a small threat until it strikes.
+## Days from the announcement of a small threat until it strikes, without
+## informants.
 const WARNING_DAYS_SMALL := 3
-## Days from the announcement of a large threat until it strikes.
+## Days from the announcement of a large threat until it strikes, without
+## informants.
 const WARNING_DAYS_LARGE := 4
 ## Progress needed to stop a small threat.
 const RESPONSE_PROGRESS_SMALL := 12
@@ -66,3 +69,21 @@ const RIOT_FOOD_GROWTH := 2
 const FREEZE_DAYS := 1
 ## Days an injured subordinate cannot be assigned.
 const INJURY_DAYS := 3
+## Progress needed to finish Informant Network.
+const INFORMANT_PROGRESS := 10
+## Days informants are active, counting the day the task is finished.
+const INFORMANT_DAYS := 15
+## Days added to the warning of a threat that forms while informants are active.
+const INFORMANT_WARNING_DAYS := 3
+## Progress needed to finish Court the Garrison.
+const GARRISON_PROGRESS := 15
+## Progress a soldiers' favour adds to the response task.
+const GARRISON_RESPONSE := 12
+## Progress needed to finish Court the Noble Houses the first time.
+const NOBLES_PROGRESS := 20
+## Progress added to that each time it is finished.
+const NOBLES_PROGRESS_GROWTH := 10
+## The most favours of one faction that can be banked.
+const FAVOUR_LIMIT := 2
+## Days a delay adds to the tribute countdown.
+const TRIBUTE_DELAY_DAYS := 5
