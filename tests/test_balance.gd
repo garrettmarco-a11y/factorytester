@@ -12,9 +12,11 @@ const FAMINE := GameState.GameOverCause.FAMINE
 const IDLE := "Nobody assigned"
 const IGNORED := "Threats ignored"
 const ANSWERED := "Threats answered"
+const INFORMANTS := "Informants"
+const NOBLES := "Nobles"
 
 # The block chosen in the spec, "How the seeds were chosen": of the ten blocks of
-# 200 in seeds 1 to 2000, the first that meets every line.
+# 200 in seeds 1 to 2000, the first that meets every line for all five runs.
 const FIRST_SEED := 1
 const LAST_SEED := 200
 
@@ -26,7 +28,13 @@ const LAST_DAYS := {
 	IDLE: [9, 16, 15, 14, 15, 15, 15, 16, 15, 14],
 	IGNORED: [28, 58, 19, 25, 88, 76, 17, 24, 45, 35],
 	ANSWERED: [58, 128, 11, 78, 108, 118, 88, 88, 88, 88],
+	INFORMANTS: [58, 128, 48, 88, 88, 118, 14, 98, 88, 88],
+	NOBLES: [198, 198, 11, 98, 178, 208, 148, 108, 258, 168],
 }
+
+# Each run that has been played, by name. The runner uses one instance for the
+# whole file, so "threats answered" is played once for the two tests that need it.
+var _played := {}
 
 
 func test_t24_nobody_assigned() -> String:
@@ -61,6 +69,30 @@ func test_t24_threats_answered() -> String:
 	return ""
 
 
+func test_t24_informants() -> String:
+	var run := _play_run(INFORMANTS)
+	if run["error"] != "":
+		return "T24 " + run["error"]
+	# In whole numbers: at least 85 in 100. With no threats there is no share.
+	if run["formed"] == 0 or run["averted"] * 100 < run["formed"] * 85:
+		return "T24 at least 85% of threats must be averted. " + _summary(run)
+	return ""
+
+
+## The baseline is measured here, on the same seeds, and is never a fixed number.
+func test_t24_nobles() -> String:
+	var baseline := _play_run(ANSWERED)
+	if baseline["error"] != "":
+		return "T24 " + baseline["error"]
+	var run := _play_run(NOBLES)
+	if run["error"] != "":
+		return "T24 " + run["error"]
+	if run["median"] < baseline["median"] + 30:
+		return ("T24 the median last day must be at least 30 days later than in \"%s\", which is %.1f. "
+				% [ANSWERED, baseline["median"]]) + _summary(run)
+	return ""
+
+
 func test_t25_exact_last_days() -> String:
 	var wrong := PackedStringArray()
 	for run_name: String in LAST_DAYS:
@@ -76,9 +108,15 @@ func test_t25_exact_last_days() -> String:
 	return "" if wrong.is_empty() else "T25 " + "; ".join(wrong)
 
 
-## Plays one game for each seed. If "error" is not "", a game went wrong and the
-## other values are missing.
+## Plays one game for each seed, unless this run was played before. If "error" is
+## not "", a game went wrong and the other values are missing.
 func _play_run(run_name: String) -> Dictionary:
+	if not _played.has(run_name):
+		_played[run_name] = _measure_run(run_name)
+	return _played[run_name]
+
+
+func _measure_run(run_name: String) -> Dictionary:
 	var days: Array[int] = []
 	var famines := 0
 	var formed := 0
@@ -128,10 +166,12 @@ func _play_game(seed_value: int, run_name: String) -> Dictionary:
 		if state.day >= DAY_LIMIT:
 			return {"error": "%s, seed %d: not over by Day %d" % [run_name, seed_value, DAY_LIMIT]}
 		var refused := ""
-		if run_name == ANSWERED:
+		if run_name == NOBLES and state.can_call_in_tribute_hold() and not state.call_in_tribute_hold():
+			refused = "calling in the tribute hold was refused"
+		if refused == "" and run_name in [ANSWERED, INFORMANTS, NOBLES]:
 			refused = _answer_threat(state)
 		if refused == "" and run_name != IDLE:
-			refused = _assign_free(state, ranked)
+			refused = _assign_free(state, ranked, run_name)
 		if refused != "":
 			return {"error": "%s, seed %d, day %d: %s" % [run_name, seed_value, state.day, refused]}
 		state.advance_tick()
@@ -169,17 +209,32 @@ func _average_roll(subordinate: Subordinate, area: Subordinate.GovernanceArea) -
 
 
 ## Gives everyone who is free and uninjured a task, in rank order. The task goes
-## with the rank. Returns "", or a message if an assignment was refused.
-func _assign_free(state: GameState, ranked: Array[Subordinate]) -> String:
+## with the rank, and only rank 3 ever has a choice. Returns "", or a message if an
+## assignment was refused.
+func _assign_free(state: GameState, ranked: Array[Subordinate], run_name: String) -> String:
 	for i in ranked.size():
 		if ranked[i].current_task != "" or ranked[i].injured_days > 0:
 			continue
 		var task_id := "quota"
-		if i == 1 or (i == 2 and state.resources.biologics < 6 * state.population.food_needed()):
+		if i == 1:
 			task_id = "harvest"
+		elif i == 2:
+			task_id = _choose_for_rank_3(state, run_name)
 		if not state.assign_subordinate_to_task(ranked[i].id, task_id):
 			return "assigning %s to %s was refused" % [ranked[i].id, task_id]
 	return ""
+
+
+## Low food always means Harvest. Otherwise it is the task that the run adds, if it
+## is there and what it grants is running out, or else Quota.
+func _choose_for_rank_3(state: GameState, run_name: String) -> String:
+	if state.resources.biologics < 6 * state.population.food_needed():
+		return "harvest"
+	if run_name == INFORMANTS and state.has_task("informants") and state.informant_days < 3:
+		return "informants"
+	if run_name == NOBLES and state.has_task("nobles") and state.nobles_favours < 2:
+		return "nobles"
+	return "quota"
 
 
 ## Sends the best uninjured Security roller to a response task that nobody is on,
