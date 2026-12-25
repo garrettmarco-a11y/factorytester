@@ -78,7 +78,7 @@ Related specs:
 | `tasks` | `Array[SimTask]` | the three starting tasks: `quota`, `harvest`, `audit`; see `tasks.md` |
 | `completed_tasks` | `Array[SimTask]` | empty |
 | `events_log` | `Array[String]` | empty |
-| `tribute` | `ImperialTribute` | due in 7 days, 30 Materials, not failed, and `is_delayed`, `is_held` and `alert_passed` all `false`; see `imperial-tribute.md` |
+| `tribute` | `ImperialTribute` | due in 7 days, 30 Materials, not failed, and `is_delayed` and `is_held` both `false`; see `imperial-tribute.md` |
 | `threat` | `Threat` | `null`, meaning none; see `threats.md` |
 | `frozen_days` | `int` | `0`, meaning that paying work is not frozen; see `threats.md` |
 | `informant_days` | `int` | `0`, meaning that informants are not active; see `favours.md` |
@@ -87,12 +87,9 @@ Related specs:
 
 - `threat` and `frozen_days` came with Stage C. (Stage C, "One threat at a time, to
   start" and "Riots last until put down")
-- `informant_days`, `soldiers_favours`, `nobles_favours` and the three new fields of `tribute`
+- `informant_days`, `soldiers_favours`, `nobles_favours` and the two new fields of `tribute`
   are new in Stage D. (Stage D, "Informants give earlier warning of threats", "Favours, not
   standing" and "The nobles' favour has two uses")
-- `alert_passed` is one of the names shared by the Stage D specs. `imperial-tribute.md` and
-  `favours.md` own what it does. No step of the day sets it to `true`, and nothing in this
-  spec depends on it: it is `false` in every test and scenario here. (Open question 3)
 - Each subordinate also has `injured_days`, 0 in a new game (`subordinates.md`; Stage C,
   "Injury is temporary"). A task has `is_response`, `false`, and `grant`, `NONE`, for the
   starting three (`tasks.md`; Stage C, "Threats count down"; Stage D, "Favours, not
@@ -266,7 +263,7 @@ nobles' favour has two uses"; the day is a default, open question 2)
 - **A favour earned today cannot be used before today's strike or tribute.** It is banked in
   step 3, and calls are made only between ticks. A raid that strikes today is gone by then. A
   riot that breaks out today can still be put down after its first effect. A nobles' favour
-  serves the next tribute, and none if today's was missed. (Default, open question 4)
+  serves the next tribute, and none if today's was missed. (Default, open question 3)
 - **A threat averted and a tribute paid on one day bring both tasks,** `garrison` first, in step
   4, and `nobles` in step 9. A threat that forms between them puts `response` and, if it is the
   first, `informants` between them in `tasks`. (Roadmap D, "A new game shows only")
@@ -387,7 +384,7 @@ draws. A threat that was open stays open and never strikes. Informants that were
 their days.
 
 **Calling in after it.** All three `can_` methods and all three calls return `false` and
-change nothing, whatever is banked. No favour can bring a game back. (Default, open question 5;
+change nothing, whatever is banked. No favour can bring a game back. (Default, open question 4;
 `favours.md`, F6 to F8)
 
 **What still works.** The state can be read as before.
@@ -404,8 +401,7 @@ Each later task arrives again when something calls for it. The old one stays ove
 `tribute.is_low_materials_alert(resources)` once. `advance_tick` neither asks nor
 stores anything about it. The rule is in `imperial-tribute.md`, R10. After a delay the
 countdown can reach 3 a second time, and the alert is then given again if Materials are still
-below the amount due. (Stage D, "The low Materials alert is given again after a delay"; open
-question 3)
+below the amount due. (Stage D, "The low Materials alert is given again after a delay")
 
 ## Random draws, in order
 
@@ -541,8 +537,8 @@ in G1: day 1, resources 50, 30 and 20, a population of 4000 with `hungry_days` 0
 progress 0 and nobody assigned, an empty `completed_tasks`, an empty `events_log`,
 tribute due in 7 days and 30 Materials, `tribute.failed` `false`, `threat` `null`,
 `frozen_days` 0, every `injured_days` 0, `is_response` `false` and `grant` `NONE` on every task,
-`informant_days`, `soldiers_favours` and `nobles_favours` 0, `tribute.is_delayed`, `is_held` and
-`alert_passed` `false`, `has_task` `false` for `informants`, `garrison` and `nobles`,
+`informant_days`, `soldiers_favours` and `nobles_favours` 0, `tribute.is_delayed` and `is_held`
+`false`, `has_task` `false` for `informants`, `garrison` and `nobles`,
 `game_over_cause()` `NONE` and `is_game_over()` `false`. The next `rng.randi_range(1, 1000)` returns 10.
 
 **T2 (G3). A test state.** Use the standard setup. `subordinates` holds only
@@ -841,7 +837,7 @@ other column shows.
 
 **T15 (G8). Nothing changes after a miss.** Take the state of T14 with 26
 Materials after its tick. Add task `later`, "Later", Logistics, required 10, and
-assign `agent` to it: this returns `true`. Note every field in the G8 table, with `alert_passed`,
+assign `agent` to it: this returns `true`. Note every field in the G8 table,
 each subordinate's `current_task` and `injured_days`, each task's progress and `assigned_subordinates`,
 the cause, and `rng.state`. Tick ten more times. After each tick all of them are
 as noted: day 2, days until due 0, resources 29, 28 and 21, `later` at progress 0
@@ -1164,10 +1160,10 @@ days until due to 1, Minerals to 20 and the values below. Set seed 1 and tick on
 | Log | the missed line for day 3 | the hungry line for day 3, had 1; the famine line for day 3 |
 
 In both, `informant_days` is 4, `soldiers_favours` 1, `nobles_favours` 2, days until due 0, the
-amount 30, and `is_delayed`, `is_held` and `alert_passed` are `false`.
+amount 30, and `is_delayed` and `is_held` are `false`.
 
 1. Add `later` as in T15. Assign `agent` to `later` and `second` to `response`: both return `true`.
-2. Note the same values as in T15, with `informant_days`, both favours, all six fields of
+2. Note the same values as in T15, with `informant_days`, both favours, all five fields of
    `tribute`, each task's `required_progress` and `rng.state`.
 3. Ask each of the three `can_` methods and make each of the three calls. All six return `false`,
    and everything is as noted.
@@ -1250,8 +1246,7 @@ How to read the state tables:
 - "Frozen" is `frozen_days`. "Injured" is the `injured_days` of each subordinate, in the
   order of `subordinates`.
 - "Favours" is `soldiers_favours`, then `nobles_favours`. "Delayed, held" is
-  `tribute.is_delayed`, then `tribute.is_held`. `tribute.alert_passed` is not in the tables. It
-  is `false` throughout.
+  `tribute.is_delayed`, then `tribute.is_held`.
 
 What the five cover:
 
@@ -2113,7 +2108,7 @@ the three in rank order. Skip anyone whose `current_task` is not `""`, and anyon
 **Run 5: nobles.** Before each tick:
 
 1. If `can_call_in_tribute_hold()`, call `call_in_tribute_hold()`. (That this comes first is a
-   default, open question 9)
+   default, open question 8)
 2. Step 1 of run 3.
 3. Go through the three in rank order as in run 2, with one exception. When rank 3's turn comes and
    they are free and uninjured, assign them to `nobles` instead of their usual task if all of these
@@ -2367,9 +2362,10 @@ one tick, or one more to make the threat: what arrives there is in the test itse
 
 ## Open questions
 
-Each has a default, so none of them blocks the builder. The owner has settled two that stood here
-or would have: a threat strikes after the meal and before tribute (Stage C), and a work freeze does
-not stop the granting tasks (Stage D).
+Each has a default, so none of them blocks the builder. The owner has settled three that stood here
+or would have: a threat strikes after the meal and before tribute (Stage C), a work freeze does
+not stop the granting tasks (Stage D), and the low Materials alert is given again after a delay
+(Stage D).
 
 New in Stage D:
 
@@ -2379,59 +2375,54 @@ New in Stage D:
    work. `favours.md` has the same default.
 2. **Which day does a call belong to?** Default: the day shown. It happens after everything on that
    day and before anything on the next.
-3. **What becomes of `alert_passed`?** The names shared by the Stage D specs include it, to stop a
-   second low Materials alert after a delay. The owner has since decided that the alert **is** given
-   again. Default: the field stays in the list in G1, no step of the day touches it but the payment,
-   and `imperial-tribute.md` says whether it is still needed. If it is dropped, take it out of G1, T1
-   and T34. No other value here changes.
-4. **Can a favour earned today be used before today's strike or tribute?** Default: no. Calls are
+3. **Can a favour earned today be used before today's strike or tribute?** Default: no. Calls are
    made only between ticks.
-5. **Can a favour be called in after the game is over?** Default: no, not even one that would have
+4. **Can a favour be called in after the game is over?** Default: no, not even one that would have
    paid for the missed day.
-6. **Who is "the third Logistics subordinate"?** Default: the lowest of the three by average roll
+5. **Who is "the third Logistics subordinate"?** Default: the lowest of the three by average roll
    of the Logistics pool, with list order for ties, fixed for the whole game. This is rank 3 of the
    simple policy.
-7. **What does "fewer than 3 days left" include?** Default: 0 days too, whether informants ran out
+6. **What does "fewer than 3 days left" include?** Default: 0 days too, whether informants ran out
    or were never active.
-8. **What does "at least 6 days of food" mean?** Default: Biologics of at least 6 times what the
+7. **What does "at least 6 days of food" mean?** Default: Biologics of at least 6 times what the
    population eats in a day, at the moment of assigning, without counting income. It is the same
    number that sends rank 3 to Harvest in the simple policy.
-9. **When in the nobles policy is the hold called in?** Default: first, before anyone is assigned.
+8. **When in the nobles policy is the hold called in?** Default: first, before anyone is assigned.
    A bank that was full is then open again at once. With the call after the assignments, seeds 1 to
    200 still give a median of 168, so the check does not depend on it, but some games differ.
 
 From before Stage D:
 
-10. **How are averted threats counted?** The roadmap asks for "at least 70% of threats", and in
-    Stage D for 85%. Default: averted before the strike, over all threats formed, including those
-    still open when a game ends. A riot put down after it broke out does not count as averted. In
-    the 200 games of "threats answered" 37 threats were still open before their strike, and in
-    those of "informants" 28. Leaving them out would give 79.1% instead of 76.9%, and 92.4%
-    instead of 90.4%.
-11. **Is it acceptable that a game which answers every threat can still end before Day 40?**
+9. **How are averted threats counted?** The roadmap asks for "at least 70% of threats", and in
+   Stage D for 85%. Default: averted before the strike, over all threats formed, including those
+   still open when a game ends. A riot put down after it broke out does not count as averted. In
+   the 200 games of "threats answered" 37 threats were still open before their strike, and in
+   those of "informants" 28. Leaving them out would give 79.1% instead of 76.9%, and 92.4%
+   instead of 90.4%.
+10. **Is it acceptable that a game which answers every threat can still end before Day 40?**
     About 1 in 30 does. Default: yes. The roadmap sets only medians and shares.
-12. **How are the seeds for the balance check chosen?** The roadmap asks for fixed seeds.
+11. **How are the seeds for the balance check chosen?** The roadmap asks for fixed seeds.
     Default: the first block of 200 consecutive seeds that meets every line for all five runs, which
     is 1 to 200.
-13. **What does "the best Security dice" mean?** Default: the highest average roll of the
+12. **What does "the best Security dice" mean?** Default: the highest average roll of the
     Security pool, without the need bonus, and list order for ties.
-14. **Does the policy also answer a riot that has broken out?** Default: yes. The roadmap says
+13. **Does the policy also answer a riot that has broken out?** Default: yes. The roadmap says
     "whenever one exists", and the response task is still there.
-15. **Does famine end the day at once?** `hub/decisions.md` says that three hungry days end
+14. **Does famine end the day at once?** `hub/decisions.md` says that three hungry days end
     the game, not what happens to the rest of that day. Default: yes, as with a missed
     tribute. There is no threat step, no tribute and no event check.
-16. **Does the failing day end at once?** Default: yes. The tick stops after the
+15. **Does the failing day end at once?** Default: yes. The tick stops after the
     missed line, with no event check.
-17. **Is the comparison with the prototype retired?** The owner made the Godot game the
+16. **Is the comparison with the prototype retired?** The owner made the Godot game the
     authority on its own behaviour, but did not name this check. Default: yes. The recorded
     scenarios replace it, and nothing is compared with `reference/` any more.
-18. **Should `GameState` add the starting tasks itself?** Default: yes, as in G2 and in
+17. **Should `GameState` add the starting tasks itself?** Default: yes, as in G2 and in
     `tasks.md`, so that no interface code is needed to start a game.
-19. **Should daily income be logged?** Default: no. See `resources.md`.
-20. **What does the countdown show after the game has ended?** Default: it stays where the
+18. **Should daily income be logged?** Default: no. See `resources.md`.
+19. **What does the countdown show after the game has ended?** Default: it stays where the
     last tick left it, which is 0 after a miss. The same goes for a threat's days and for
     informants.
-21. **When is the low Materials alert judged?** Default: when the tick is complete,
+20. **When is the low Materials alert judged?** Default: when the tick is complete,
     so that day's payouts, income, raid and event count.
-22. **Where does the balance check go?** Default: `tests/test_balance.gd`, apart from the
+21. **Where does the balance check go?** Default: `tests/test_balance.gd`, apart from the
     rule tests, so that the owner can see at once which tests tuning a number may break.
