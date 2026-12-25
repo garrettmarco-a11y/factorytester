@@ -1,11 +1,14 @@
 extends RefCounted
-## Tests T1 to T6 and T8 to T20 of hub/specs/imperial-tribute.md.
+## Tests T1 to T6 and T8 to T28 of hub/specs/imperial-tribute.md.
 ## T7 is checked by reading the code.
 ## Each method starting with "test_" returns "" to pass, or a message to fail.
 
 ## The day, then the amount just paid.
 const PAID := "Day %d: Imperial tribute of %d Materials paid."
 const MISSED := "Day %d: WARNING: Failed to pay Imperial tribute! Consequences incoming..."
+## The lines of the two calls. The day of the call.
+const DELAY_LINE := "Day %d: A nobles' favour was called in. The tribute is due 5 days later."
+const HOLD_LINE := "Day %d: A nobles' favour was called in. The next tribute paid will not make the amount grow."
 ## For the whole-tick tests. The results hold for any seed. With seed 26 a riot
 ## breaks out and never ends. With the others bandit raids take Materials, with
 ## seed 176 on two days on which a tribute is due.
@@ -334,11 +337,15 @@ func test_t14_judged_when_the_tick_is_complete() -> String:
 
 
 ## A new game after one tick with no Biologics, so that the day is a hungry one.
-func _after_a_hungry_tick(seed_value: int, hungry_days: int, days_until_due: int, materials: int) -> GameState:
+## `pair` is [is_delayed, is_held] before the tick.
+func _after_a_hungry_tick(seed_value: int, hungry_days: int, days_until_due: int, materials: int,
+		pair: Array = [false, false]) -> GameState:
 	var state := _new_game(seed_value)
 	state.population.hungry_days = hungry_days
 	state.resources.biologics = 0
 	state.tribute.days_until_due = days_until_due
+	state.tribute.is_delayed = pair[0]
+	state.tribute.is_held = pair[1]
 	state.resources.materials = materials
 	state.advance_tick()
 	return state
@@ -469,4 +476,350 @@ func test_t20_the_alert_does_not_look_at_the_fields() -> String:
 						[days == 3 and materials == 29, [days, 30, false], pair, [materials, 30, 20]])
 				if error != "":
 					return error
+	return ""
+
+
+# Calls in whole days. A call "after Day 8" is made once the tick that makes it
+# Day 8 has returned.
+
+enum Call { DELAY, HOLD }
+
+
+func _game_with_favours(seed_value: int, nobles_favours: int) -> GameState:
+	var state := _new_game(seed_value)
+	state.nobles_favours = nobles_favours
+	return state
+
+
+## Ticks until it is this day, with Materials 1000 before every tick. Returns
+## [days_until_due, amount, is_delayed, is_held] after each tick.
+func _run_to(state: GameState, day: int) -> Array:
+	var rows := []
+	for i in day - state.day:
+		_run(state, 1000, 1)
+		rows.append(_row(state))
+	return rows
+
+
+func _row(state: GameState) -> Array:
+	return [state.tribute.days_until_due, state.tribute.amount] + _calls(state.tribute)
+
+
+## The rows of _run_to for a countdown between these two values, both included.
+func _countdown(first: int, last: int, amount: int, pair: Array) -> Array:
+	var rows := []
+	for days in range(first, last - 1, -1):
+		rows.append([days, amount] + pair)
+	return rows
+
+
+## Makes the call and checks everything it changes and everything it must not.
+func _call_in(label: String, state: GameState, what: Call, is_accepted: bool = true) -> String:
+	var t := state.tribute
+	var fields := _fields(t)
+	var pair := _calls(t)
+	var favours := state.nobles_favours
+	# A copy, because Array() alone gives the same array.
+	var events := state.events_log.duplicate()
+	var rng_state := state.rng.state
+	if is_accepted:
+		favours -= 1
+		if what == Call.DELAY:
+			fields[0] += 5
+			pair[0] = true
+			events.append(DELAY_LINE % state.day)
+		else:
+			pair[1] = true
+			events.append(HOLD_LINE % state.day)
+	var returned := state.call_in_tribute_delay() if what == Call.DELAY else state.call_in_tribute_hold()
+	return _expect("%s, %s after Day %d [returned, fields, delayed and held, favours, log, rng.state is the same]" % [
+			label, Call.find_key(what), state.day],
+			[returned, _fields(t), _calls(t), state.nobles_favours, Array(state.events_log),
+			state.rng.state == rng_state],
+			[is_accepted, fields, pair, favours, events, true])
+
+
+## The tribute lines of T21 and T22.
+func _lines_with_a_delay(day: int) -> Array:
+	return [PAID % [8, 30], DELAY_LINE % day, PAID % [23, 40], PAID % [33, 50], PAID % [43, 60]]
+
+
+func test_t21_a_delayed_tribute_is_paid_on_its_new_day() -> String:
+	for seed_value in SEEDS:
+		var no_call := _new_game(seed_value)
+		_run_to(no_call, 43)
+		# [day of the call, days_until_due before it, after it]
+		for case in [[8, 10, 15], [14, 4, 9], [15, 3, 8], [17, 1, 6]]:
+			var label := "T21 seed %d, delay after Day %d" % [seed_value, case[0]]
+			var state := _game_with_favours(seed_value, 1)
+			var rows := _run_to(state, case[0])
+			var error := _expect(label + ", before the call", _row(state), [case[1], 40, false, false])
+			if error == "":
+				error = _call_in(label, state, Call.DELAY)
+			if error == "":
+				error = _expect(label + ", after the call", _row(state), [case[2], 40, true, false])
+			if error != "":
+				return error
+			rows += _run_to(state, 43)
+			var expected_rows := (_countdown(6, 1, 30, [false, false])
+					+ _countdown(10, case[1], 40, [false, false])
+					+ _countdown(case[2] - 1, 1, 40, [true, false])
+					+ _countdown(10, 1, 50, [false, false])
+					+ _countdown(10, 1, 60, [false, false])
+					+ [[10, 70, false, false]])
+			error = _expect(label + " [day, rows, lines, rng.state as without a call]",
+					[state.day, rows, _tribute_lines(state), state.rng.state == no_call.rng.state],
+					[43, expected_rows, _lines_with_a_delay(case[0]), true])
+			if error != "":
+				return error
+	return ""
+
+
+## Plays a new game to `last_day` with one call. After each tick, sets Materials
+## to one less than the amount, or to the amount on `enough_day`, and then asks for
+## the alert. Checks the days on which it is on, and the tribute lines.
+func _check_alert_days(label: String, seed_value: int, last_day: int, what: Call, call_day: int,
+		enough_day: int, alert_days: Array, lines: Array) -> String:
+	var state := _game_with_favours(seed_value, 1)
+	var seen := []
+	for day in range(2, last_day + 1):
+		_run_to(state, day)
+		state.resources.materials = state.tribute.amount - (0 if day == enough_day else 1)
+		if state.tribute.is_low_materials_alert(state.resources):
+			seen.append(day)
+		if day == call_day:
+			var error := _call_in(label, state, what)
+			if error == "":
+				error = _expect(label + ", alert straight after the call",
+						state.tribute.is_low_materials_alert(state.resources), false)
+			if error != "":
+				return error
+	return _expect(label + " [day, days with an alert, lines]",
+			[state.day, seen, _tribute_lines(state)], [last_day, alert_days, lines])
+
+
+func test_t22_the_alert_after_a_delay() -> String:
+	# [day of the call, day with enough Materials or 0, days with an alert]
+	for case in [
+		[8, 0, [5, 20, 30, 40]],
+		[14, 0, [5, 20, 30, 40]],
+		[15, 0, [5, 15, 20, 30, 40]],
+		[17, 0, [5, 15, 20, 30, 40]],
+		[15, 15, [5, 20, 30, 40]],
+		[15, 20, [5, 15, 30, 40]],
+	]:
+		for seed_value in SEEDS:
+			var error := _check_alert_days(
+					"T22 seed %d, delay after Day %d, enough on Day %d" % [seed_value, case[0], case[1]],
+					seed_value, 43, Call.DELAY, case[0], case[1], case[2], _lines_with_a_delay(case[0]))
+			if error != "":
+				return error
+	return ""
+
+
+func _lines_with_a_hold(day: int) -> Array:
+	return [PAID % [8, 30], HOLD_LINE % day, PAID % [18, 40], PAID % [28, 40], PAID % [38, 50]]
+
+
+func test_t23_a_held_payment_and_the_ones_after_it() -> String:
+	for seed_value in SEEDS:
+		# [day of the call, days_until_due before and after it]
+		for case in [[8, 10], [17, 1]]:
+			var label := "T23 seed %d, hold after Day %d" % [seed_value, case[0]]
+			var state := _game_with_favours(seed_value, 1)
+			var rows := _run_to(state, case[0])
+			var error := _expect(label + ", before the call", _row(state), [case[1], 40, false, false])
+			if error == "":
+				error = _call_in(label, state, Call.HOLD)
+			if error == "":
+				error = _expect(label + ", after the call", _row(state), [case[1], 40, false, true])
+			if error != "":
+				return error
+			rows += _run_to(state, 38)
+			var expected_rows := (_countdown(6, 1, 30, [false, false])
+					+ _countdown(10, case[1], 40, [false, false])
+					+ _countdown(case[1] - 1, 1, 40, [false, true])
+					+ _countdown(10, 1, 40, [false, false])
+					+ _countdown(10, 1, 50, [false, false])
+					+ [[10, 60, false, false]])
+			error = _expect(label + " [day, rows, lines]", [state.day, rows, _tribute_lines(state)],
+					[38, expected_rows, _lines_with_a_hold(case[0])])
+			if error != "":
+				return error
+		var alert_error := _check_alert_days("T23 seed %d, alert" % seed_value, seed_value, 38,
+				Call.HOLD, 8, 0, [5, 15, 25, 35], _lines_with_a_hold(8))
+		if alert_error != "":
+			return alert_error
+	return ""
+
+
+func test_t24_hold_and_delay_together() -> String:
+	# [[day, call] twice, days_until_due after the last call, lines of the calls]
+	for case in [
+		[[[8, Call.HOLD], [8, Call.DELAY]], 15, [HOLD_LINE % 8, DELAY_LINE % 8]],
+		[[[8, Call.DELAY], [8, Call.HOLD]], 15, [DELAY_LINE % 8, HOLD_LINE % 8]],
+		[[[15, Call.DELAY], [20, Call.HOLD]], 3, [DELAY_LINE % 15, HOLD_LINE % 20]],
+	]:
+		for seed_value in SEEDS:
+			var label := "T24 seed %d, %s" % [seed_value, case[2]]
+			var state := _game_with_favours(seed_value, 2)
+			for step in case[0]:
+				_run_to(state, step[0])
+				var call_error := _call_in(label, state, step[1])
+				if call_error != "":
+					return call_error
+			var error := _expect(label + ", after the calls [row, favours]",
+					[_row(state), state.nobles_favours], [[case[1], 40, true, true], 0])
+			if error != "":
+				return error
+			var paid_days := []
+			for day in [23, 33, 43]:
+				_run_to(state, day)
+				paid_days.append(_row(state))
+			error = _expect(label + " [day, rows after Days 23, 33 and 43, lines]",
+					[state.day, paid_days, _tribute_lines(state)],
+					[43, [[10, 40, false, false], [10, 50, false, false], [10, 60, false, false]],
+					[PAID % [8, 30]] + case[2] + [PAID % [23, 40], PAID % [33, 40], PAID % [43, 50]]])
+			if error != "":
+				return error
+	return ""
+
+
+func test_t25_twice_in_a_row() -> String:
+	# [[[day, call, is accepted, days_until_due after it, favours after it]...],
+	# {day: amount after it}, lines]
+	for case in [
+		[
+			[[8, Call.HOLD, true, 10, 1], [8, Call.HOLD, false, 10, 1], [18, Call.HOLD, true, 10, 0]],
+			{8: 40, 18: 40, 28: 40, 38: 50, 48: 60},
+			[PAID % [8, 30], HOLD_LINE % 8, PAID % [18, 40], HOLD_LINE % 18,
+			PAID % [28, 40], PAID % [38, 40], PAID % [48, 50]],
+		],
+		[
+			[[8, Call.DELAY, true, 15, 1], [8, Call.DELAY, false, 15, 1],
+			[22, Call.DELAY, false, 1, 1], [23, Call.DELAY, true, 15, 0]],
+			{8: 40, 23: 50, 38: 60, 48: 70},
+			[PAID % [8, 30], DELAY_LINE % 8, PAID % [23, 40], DELAY_LINE % 23,
+			PAID % [38, 50], PAID % [48, 60]],
+		],
+	]:
+		for seed_value in SEEDS:
+			var label := "T25 seed %d, two of %s" % [seed_value, Call.find_key(case[0][0][1])]
+			var state := _game_with_favours(seed_value, 2)
+			var rows := []
+			for step in case[0]:
+				rows += _run_to(state, step[0])
+				var error := _call_in(label, state, step[1], step[2])
+				if error == "":
+					error = _expect("%s, after Day %d [days_until_due, favours]" % [label, step[0]],
+							[state.tribute.days_until_due, state.nobles_favours], [step[3], step[4]])
+				if error != "":
+					return error
+			rows += _run_to(state, 48)
+			var amounts := {}
+			for day in case[1]:
+				# The first row is Day 2.
+				amounts[day] = rows[day - 2][1]
+			var end_error := _expect(label + " [day, amounts, lines, favours]",
+					[state.day, amounts, _tribute_lines(state), state.nobles_favours],
+					[48, case[1], case[2], 0])
+			if end_error != "":
+				return end_error
+	return ""
+
+
+func test_t26_a_delayed_or_held_tribute_missed() -> String:
+	# [favours, day of the calls, calls, first day with Materials 0, day of the
+	# miss, delayed and held at the end, lines of the calls]
+	for case in [
+		[3, 15, [Call.DELAY, Call.HOLD], 9, 23, [true, true], [DELAY_LINE % 15, HOLD_LINE % 15]],
+		[1, 8, [Call.DELAY], 23, 23, [true, false], [DELAY_LINE % 8]],
+		[1, 8, [Call.HOLD], 18, 18, [false, true], [HOLD_LINE % 8]],
+	]:
+		for seed_value in SEEDS:
+			var label := "T26 seed %d, %s" % [seed_value, case[6]]
+			var state := _game_with_favours(seed_value, case[0])
+			var alert_days := []
+			for tick in range(1, 31):
+				# The day this tick makes it, while the game goes on.
+				var day := tick + 1
+				_run(state, 0 if day >= case[3] else 1000, 1)
+				if state.tribute.is_low_materials_alert(state.resources):
+					alert_days.append(day)
+				if day == case[1]:
+					for what in case[2]:
+						var error := _call_in(label, state, what)
+						if error != "":
+							return error
+				# Every row but the first has used its last favour by then.
+				if day == 23 and case[0] == 3:
+					for what in [Call.DELAY, Call.HOLD]:
+						var error := _call_in(label, state, what, false)
+						if error != "":
+							return error
+			var end_error := _expect(
+					label + " [day, fields, delayed and held, cause, lines, last line, favours]",
+					[state.day, _fields(state.tribute), _calls(state.tribute), state.game_over_cause(),
+					_tribute_lines(state), state.events_log.back(), state.nobles_favours],
+					[case[4], [0, 40, true], case[5], GameState.GameOverCause.TRIBUTE,
+					[PAID % [8, 30]] + case[6] + [MISSED % case[4]], MISSED % case[4],
+					case[0] - case[2].size()])
+			if end_error == "" and case[0] == 3:
+				end_error = _expect(label + ", days with an alert", alert_days, [15, 20])
+			if end_error != "":
+				return end_error
+	return ""
+
+
+func test_t27_court_the_noble_houses_arrives_once() -> String:
+	var arrival := "Day 8: NEW TASK: Court the Noble Houses is now available."
+	for seed_value in SEEDS:
+		var label := "T27 seed %d" % seed_value
+		var state := _new_game(seed_value)
+		_run(state, 1000, 17)
+		var events := Array(state.events_log)
+		var naming_it := events.filter(
+				func(line: String) -> bool: return line.contains("Court the Noble Houses"))
+		var ids := state.tasks.map(func(task: SimTask) -> String: return task.id)
+		var paid_at := events.find(PAID % [8, 30])
+		var error := _expect(
+				label + " [day, paid on Day 8, lines naming the task, lines after paying, paid on Day 18, tasks]",
+				[state.day, paid_at >= 0, naming_it, events.find(arrival) - paid_at,
+				events.has(PAID % [18, 40]), ids.count("nobles")],
+				[18, true, [arrival], 1, true, 1])
+		if error == "" and seed_value == 176:
+			error = _expect(label + " [log, tasks, Materials, next draw]",
+					[events, ids, state.resources.materials, state.rng.randi_range(1, 1000)],
+					[[
+						"Day 3: Asteroid mining yields extra minerals!",
+						"Day 5: THREAT: A small outland bandit raid is forming. It strikes in 3 days.",
+						"Day 5: NEW TASK: Informant Network is now available.",
+						"Day 8: The small outland bandit raid struck and took 15 Materials.",
+						"Day 8: NEW TASK: Court the Garrison is now available.",
+						"Day 8: Imperial tribute of 30 Materials paid.",
+						"Day 8: NEW TASK: Court the Noble Houses is now available.",
+						"Day 8: Merchant convoy arrives with trade opportunities.",
+						"Day 11: Asteroid mining yields extra minerals!",
+						"Day 18: Imperial tribute of 40 Materials paid.",
+					], ["quota", "harvest", "audit", "informants", "garrison", "nobles"], 962, 805])
+		if error != "":
+			return error
+
+		var missed := _new_game(seed_value)
+		_run(missed, 0, 17)
+		error = _expect(label + ", missed [last line, has the task]",
+				[missed.events_log.back(), missed.has_task("nobles")], [MISSED % 8, false])
+		if error != "":
+			return error
+	return ""
+
+
+func test_t28_starving_with_a_delayed_and_held_tribute_due() -> String:
+	for seed_value in SEEDS:
+		var state := _after_a_hungry_tick(seed_value, 2, 1, 1000, [true, true])
+		var error := _expect("T28 seed %d [fields, delayed and held, cause, lines]" % seed_value,
+				[_fields(state.tribute), _calls(state.tribute), state.game_over_cause(), _tribute_lines(state)],
+				[[0, 30, false], [true, true], GameState.GameOverCause.FAMINE, []])
+		if error != "":
+			return error
 	return ""
