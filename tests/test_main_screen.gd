@@ -62,6 +62,13 @@ const NEW_SUBORDINATES := [
 		"Need: Luxurious quarters (not fulfilled)"],
 ]
 
+## The first two lines of the entry of each task that arrives during a game.
+const LATER_TASKS := {
+	"informants": ["Informant Network (Intelligence)", "0/10 (0.0%)"],
+	"garrison": ["Court the Garrison (Intelligence)", "0/15 (0.0%)"],
+	"nobles": ["Court the Noble Houses (Intelligence)", "0/20 (0.0%)"],
+}
+
 
 func _generator() -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
@@ -147,6 +154,19 @@ func _new_tasks(screen: Control) -> Array:
 	]
 	for i in entries.size():
 		entries[i].append("Description: " + screen.game.tasks[i].description)
+	return entries
+
+
+## The entries of a new game, and after them those of the later tasks with these
+## ids, in this order, with no progress and nobody assigned.
+func _tasks_and_later(screen: Control, ids: Array) -> Array:
+	var entries := _new_tasks(screen)
+	for id in ids:
+		var entry: Array = LATER_TASKS[id].duplicate()
+		for task in screen.game.tasks:
+			if task.id == id:
+				entry.append("Description: " + task.description)
+		entries.append(entry)
 	return entries
 
 
@@ -979,8 +999,10 @@ func test_t40_game_over_by_famine() -> String:
 			["Day 16", "[!] Imperial Tribute Due: 2 days (40 Materials)"] + POPULATION_LINES
 				+ [HUNGER_3, "", ""]),
 		_expect("T40 other buttons", _other_buttons(screen), [true, true, true, false]),
+		_expect("T40 tasks", _entries(screen, "%TasksTab"), _tasks_and_later(screen, ["nobles"])),
 		_expect("T40 log", _log_text(screen), "\n".join([
 			"Day 8: Imperial tribute of 30 Materials paid.",
+			"Day 8: NEW TASK: Court the Noble Houses is now available.",
 			"Day 14: The city went hungry. It needed 4 Biologics and had 2.",
 			"Day 14: Heretic cell discovered in the manufacturing district.",
 			"Day 15: The city went hungry. It needed 4 Biologics and had 2.",
@@ -1203,17 +1225,19 @@ func test_t49_a_threat_forms() -> String:
 		var screen := _screen_with_day_seed(row[0])
 		_press(screen, "%PlayPauseButton")
 		errors.append(_quiet_tick(screen, label))
-		var tasks := _new_tasks(screen)
-		tasks.append([row[3], row[4], "Description: " + screen.game.tasks[-1].description])
+		var tasks := _tasks_and_later(screen, ["informants"])
+		tasks.insert(3, [row[3], row[4], "Description: " + screen.game.tasks[3].description])
 		errors.append_array([
 			_expect(label + ", day", _day(screen), "Day 2"),
 			_expect(label + ", threat and freeze lines", _threat_and_freeze(screen),
 				["[!] Threat: %s, strikes in %d days" % [row[1], row[2]], ""]),
 			_expect(label + ", tasks", _entries(screen, "%TasksTab"), tasks),
-			_expect(label + ", task box", _task_box(screen), [4, -1, ""]),
+			_expect(label + ", task box", _task_box(screen), [5, -1, ""]),
 			_expect(label + ", resources", _resources(screen), _resource_texts.callv(row[5])),
-			_expect(label + ", log", _log_text(screen),
-				"Day 2: THREAT: A %s is forming. It strikes in %d days." % [row[1], row[2]]),
+			_expect(label + ", log", _log_text(screen), "\n".join([
+				"Day 2: THREAT: A %s is forming. It strikes in %d days." % [row[1], row[2]],
+				"Day 2: NEW TASK: Informant Network is now available.",
+			])),
 			_expect(label + ", clock controls", _clock_controls(screen), SLOW_RUNNING),
 		])
 		screen.free()
@@ -1272,11 +1296,13 @@ func test_t50_moving_busy_subordinates_and_a_threat_averted() -> String:
 		_expect("T50 Day 5", state.call(), ["Day 5", ["", ""], ["12/15 (80.0%)", ""], []]),
 		_expect("T50 resources", _resources(screen), _resource_texts(59, 20, 22)),
 		_expect("T50 subordinates at the end", _entries(screen, "%SubordinatesTab"), NEW_SUBORDINATES),
-		_expect("T50 number of tasks", _entries(screen, "%TasksTab").size(), 3),
-		_expect("T50 task box", _task_box(screen), [3, -1, response]),
+		_expect("T50 later tasks", _entries(screen, "%TasksTab").slice(3),
+			_tasks_and_later(screen, ["informants", "garrison"]).slice(3)),
+		_expect("T50 task box", _task_box(screen), [5, -1, response]),
 		_expect("T50 choices", _choices(screen), [vex, response]),
 		_expect("T50 log", _log_text(screen), "\n".join([
 			"Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.",
+			"Day 2: NEW TASK: Informant Network is now available.",
 			"Day 3: Strategos Korrath made 2 progress on Foundry Quota",
 			"Day 3: Administrator Vex made 5 progress on Foundry Quota",
 			"Day 4: Administrator Vex made 5 progress on Foundry Quota",
@@ -1285,6 +1311,7 @@ func test_t50_moving_busy_subordinates_and_a_threat_averted() -> String:
 			"Day 5: Administrator Vex made 3 progress on Stop the Bandit Raid",
 			"Day 5: Task 'Stop the Bandit Raid' completed!",
 			"Day 5: The small outland bandit raid was averted.",
+			"Day 5: NEW TASK: Court the Garrison is now available.",
 		])),
 		_expect("T50 assign the finished task", _assign(screen), REFUSED),
 	])
@@ -1314,9 +1341,10 @@ func _check_raid(day_seed: int, response: String, rows: Array, log_lines: Array)
 			[day, [row[0], ""], work, _resource_texts.callv(row[2])]))
 	errors.append_array([
 		_expect(label + ", clock controls", _clock_controls(screen), SLOW_RUNNING),
-		_expect(label + ", tasks", _entries(screen, "%TasksTab"), _new_tasks(screen)),
+		_expect(label + ", tasks", _entries(screen, "%TasksTab"),
+			_tasks_and_later(screen, ["informants", "garrison"])),
 		_expect(label + ", subordinates", _entries(screen, "%SubordinatesTab"), NEW_SUBORDINATES),
-		_expect(label + ", task box", _task_box(screen), [3, -1, response]),
+		_expect(label + ", task box", _task_box(screen), [5, -1, response]),
 		_expect(label + ", log", _log_text(screen), "\n".join(log_lines)),
 		_expect(label + ", assign the task that is gone", _assign(screen), REFUSED),
 	])
@@ -1331,11 +1359,13 @@ func test_t51_a_small_gang_raid_strikes() -> String:
 		["", "", [58, 3, 28]],
 	], [
 		"Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.",
+		"Day 2: NEW TASK: Informant Network is now available.",
 		"Day 3: Administrator Vex made 2 progress on Stop the Gang Raid",
 		"Day 3: Asteroid mining yields extra minerals!",
 		"Day 4: Administrator Vex made 3 progress on Stop the Gang Raid",
 		"Day 5: Administrator Vex made 2 progress on Stop the Gang Raid",
 		"Day 5: The small underhive gang raid struck and took 15 Biologics.",
+		"Day 5: NEW TASK: Court the Garrison is now available.",
 	])
 
 
@@ -1347,11 +1377,13 @@ func test_t51_a_large_bandit_raid_strikes() -> String:
 		["", "", [30, 18, 24]],
 	], [
 		"Day 2: THREAT: A large outland bandit raid is forming. It strikes in 4 days.",
+		"Day 2: NEW TASK: Informant Network is now available.",
 		"Day 3: Administrator Vex made 2 progress on Stop the Bandit Raid",
 		"Day 4: Administrator Vex made 1 progress on Stop the Bandit Raid",
 		"Day 5: Administrator Vex made 3 progress on Stop the Bandit Raid",
 		"Day 6: Administrator Vex made 3 progress on Stop the Bandit Raid",
 		"Day 6: The large outland bandit raid struck and took 30 Materials.",
+		"Day 6: NEW TASK: Court the Garrison is now available.",
 	])
 
 
@@ -1438,8 +1470,12 @@ func test_t52_a_riot() -> String:
 		errors.append(_expect("T52 " + row[0], [_day(screen), _threat_and_freeze(screen),
 			_work_on(screen, "Foundry Quota"), _work_on(screen, "Put Down the Riot"),
 			_resources(screen)], row))
+	errors.append(_expect("T52 later tasks", _entries(screen, "%TasksTab").slice(3),
+		_tasks_and_later(screen, ["informants", "nobles", "garrison"]).slice(3)))
+	errors.append(_expect("T52 task box", _task_box(screen), [6, -1, "Put Down the Riot"]))
 	errors.append(_expect("T52 log", _log_text(screen), "\n".join([
 		"Day 2: THREAT: A small riot is forming. It strikes in 3 days.",
+		"Day 2: NEW TASK: Informant Network is now available.",
 		"Day 5: Courtier Illyana made 3 progress on Foundry Quota",
 		"Day 5: Administrator Vex made 2 progress on Foundry Quota",
 		"Day 5: The small riot has broken out.",
@@ -1451,6 +1487,7 @@ func test_t52_a_riot() -> String:
 		"Day 8: Task 'Foundry Quota' completed! +12 Materials.",
 		"Day 8: The riot destroyed 12 Biologics.",
 		"Day 8: Imperial tribute of 30 Materials paid.",
+		"Day 8: NEW TASK: Court the Noble Houses is now available.",
 		"Day 9: Courtier Illyana made 9 progress on Foundry Quota",
 		"Day 9: Strategos Korrath made 8 progress on Put Down the Riot",
 		"Day 9: Administrator Vex made 1 progress on Put Down the Riot",
@@ -1458,6 +1495,7 @@ func test_t52_a_riot() -> String:
 		"Day 10: Strategos Korrath made 7 progress on Put Down the Riot",
 		"Day 10: Task 'Put Down the Riot' completed!",
 		"Day 10: The small riot was put down after 5 days.",
+		"Day 10: NEW TASK: Court the Garrison is now available.",
 	])))
 	screen.free()
 	return _first_error(errors)
@@ -1541,6 +1579,7 @@ func test_t54_famine_with_a_threat_open() -> String:
 		_expect("T54 resources", _resources(screen), _resource_texts(53, 0, 22)),
 		_expect("T54 log", _log_text(screen), "\n".join([
 			"Day 2: THREAT: A small underhive gang raid is forming. It strikes in 3 days.",
+			"Day 2: NEW TASK: Informant Network is now available.",
 			"Day 3: Strategos Korrath made 11 progress on Stop the Gang Raid",
 			"Day 3: The city went hungry. It needed 4 Biologics and had 1.",
 			"Day 3: FAMINE: The city has starved.",

@@ -299,7 +299,9 @@ func test_t13_once_per_tribute() -> String:
 func test_t14_judged_when_the_tick_is_complete() -> String:
 	var raid := [
 		"Day 2: THREAT: A small outland bandit raid is forming. It strikes in 3 days.",
+		"Day 2: NEW TASK: Informant Network is now available.",
 		"Day 5: The small outland bandit raid struck and took 15 Materials.",
+		"Day 5: NEW TASK: Court the Garrison is now available.",
 	]
 	# [seed, amount, Materials before the fourth tick, Materials after it, alert, log]
 	for case: Array in [
