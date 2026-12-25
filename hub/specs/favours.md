@@ -86,14 +86,13 @@ owns the kinds of task.
 
 ### ImperialTribute
 
-Three new fields, all `false` in a new game. `imperial-tribute.md` owns what a payment and
-the alert do with them.
+Two new fields, both `false` in a new game. `imperial-tribute.md` owns what a payment does with
+them, and the two new methods that set them, `delay()` (R11) and `hold()` (R12).
 
 | Field | Meaning |
 |---|---|
 | `is_delayed` | This tribute has been delayed, so it cannot be delayed again |
 | `is_held` | The next payment will not make the amount grow |
-| `alert_passed` | The day for this tribute's low Materials alert has passed, so it is not given again |
 
 ## Rules
 
@@ -101,7 +100,7 @@ the alert do with them.
 
 (Decisions, "Diplomacy uses Intelligence dice" and "Two factions to start"; Roadmap, "All
 three are Intelligence tasks", "Finishing `Informant Network`" and "Finishing `Court the
-Garrison`"; the descriptions are defaults, open question 2)
+Garrison`"; the descriptions are defaults, open question 1)
 
 | `id` | `name` | `required_progress` | `grant` | `description` |
 |---|---|---|---|---|
@@ -127,7 +126,7 @@ leaves `tasks`, so in play each one arrives once.
 | `garrison` | a threat is over: averted, put down, or a raid that struck | see below |
 | `nobles` | a tribute is paid | straight after the paid line |
 
-**The moment `garrison` arrives.** (Default, open question 6)
+**The moment `garrison` arrives.** (Default, open question 4)
 
 - **The response task was finished by task work:** once every task has been worked and the
   finished tasks have been removed. Its line therefore comes after the lines of tasks
@@ -155,7 +154,7 @@ Network`")
   `INFORMANT_WARNING_DAYS` higher: 6 for a small threat and 7 for a large one. The draws,
   the kind and the size are the same either way.
 - Informants therefore cover the threat step of the day the task is finished and of the 14
-  days after it. (Default for which day is the first, open question 5)
+  days after it. (Default for which day is the first, open question 3)
 
   | Finished on Day 2 | Day 2 | Day 3 | ... | Day 16 | Day 17 |
   |---|---|---|---|---|---|
@@ -163,8 +162,8 @@ Network`")
   | A small threat forming that day strikes in | 6 days | 6 days | ... | 6 days | 3 days |
 
 - A threat that has already been announced does not get more days. One that was announced
-  with them keeps them after the informants run out. (Default, open question 5)
-- Nothing is logged when informants run out. (Default, open question 3)
+  with them keeps them after the informants run out. (Default, open question 3)
+- Nothing is logged when informants run out. (Default, open question 2)
 
 ### F4. Banking a favour
 
@@ -181,8 +180,9 @@ Network`")
 - The bank cannot go past the limit. A task finishes at most once a day and that frees
   everyone on it, so nobody can be at work on it while the bank is full. No rule is needed
   for finishing with a full bank.
-- Favours do not expire. (Default, open question 4)
-- A work freeze does not stop any of the three tasks. (Default, open question 1)
+- Favours do not expire. (Decisions, "Favours do not expire")
+- A work freeze does not stop any of the three tasks. (Decisions, "A work freeze does not stop
+  Intelligence tasks")
 
 ### F5. The rising price of a nobles' favour
 
@@ -203,7 +203,7 @@ The task's line is logged after the favour is banked. It does not name the new p
 - Each `can_` method changes nothing. If it returns `false`, the call returns `false` and
   changes nothing at all. Otherwise the call returns `true`.
 - Each accepted call uses exactly one favour. No call makes a draw.
-- There is no limit on calls in one day other than the conditions. (Default, open question 8)
+- There is no limit on calls in one day other than the conditions. (Default, open question 6)
 
 `can_call_in_garrison()` is `true` when all of these are:
 
@@ -216,7 +216,7 @@ The task's line is logged after the favour is banked. It does not name the new p
 1. Takes 1 off `soldiers_favours`.
 2. Logs the garrison line (F9). It always says `GARRISON_RESPONSE`, even if less was needed.
 3. Adds `GARRISON_RESPONSE` to the response task's `progress`, but no higher than its
-   `required_progress`. Anything above is lost. (Default, open question 7)
+   `required_progress`. Anything above is lost. (Default, open question 5)
 4. If the task is now complete, the threat ends as it does when the task is worked to the
    end (`threats.md`, H4 and H6): everyone on the task is freed, the completed line and then
    the averted or put-down line are logged, `threat` becomes `null`, and the task leaves
@@ -237,16 +237,18 @@ check.
 `call_in_tribute_delay()` then does this, in this order:
 
 1. Takes 1 off `nobles_favours`.
-2. If `tribute.days_until_due` is 3 or less (`ImperialTribute.ALERT_DAYS`), sets
-   `tribute.alert_passed` to `true`. The countdown will reach 3 a second time, and the
-   alert must not come twice for one tribute. (`hub/decisions.md`, "Low Materials alert")
-3. Adds `TRIBUTE_DELAY_DAYS` to `tribute.days_until_due`.
-4. Sets `tribute.is_delayed` to `true`.
-5. Logs the delay line (F9).
+2. Calls `tribute.delay()`, which adds `TRIBUTE_DELAY_DAYS` to `tribute.days_until_due` and sets
+   `tribute.is_delayed` to `true` (`imperial-tribute.md`, R11).
+3. Logs the delay line (F9).
 
 The amount does not change. The tribute after this one falls due the usual number of days
 after this one is paid, so every later tribute moves by the same 5 days. The payment sets
 `is_delayed` back to `false` (`imperial-tribute.md`), so the next tribute can be delayed too.
+
+The low Materials alert is judged again when the countdown reaches 3 after the delay, also if it
+was already judged, or given, before the call. The call itself does nothing about the alert.
+(Decisions, "The low Materials alert is given again after a delay"; Roadmap, "After a tribute is
+delayed"; `imperial-tribute.md`, R10)
 
 ### F8. Calling in a hold on the demand
 
@@ -258,7 +260,7 @@ after this one is paid, so every later tribute moves by the same 5 days. The pay
 `call_in_tribute_hold()` then does this, in this order:
 
 1. Takes 1 off `nobles_favours`.
-2. Sets `tribute.is_held` to `true`.
+2. Calls `tribute.hold()`, which sets `tribute.is_held` to `true` (`imperial-tribute.md`, R12).
 3. Logs the hold line (F9).
 
 The tribute now waiting still costs its full amount. When it is paid, the amount does not
@@ -267,7 +269,7 @@ grow by the usual step.
 
 ### F9. Log lines
 
-Each starts `Day <day>: `. The wording is a default (open question 2). That there is a line
+Each starts `Day <day>: `. The wording is a default (open question 1). That there is a line
 is Roadmap, "A new game shows only" and "The status panel shows the banked favours".
 
 | When | Text after `Day <day>: ` |
@@ -297,7 +299,7 @@ is Roadmap, "A new game shows only" and "The status panel shows the banked favou
 - **A nobles' favour earned on the day a tribute is due.** It comes too late for that
   tribute, which is handled later in the same tick. If the tribute is paid, the favour can be
   used on the next one. If it is missed, the game is over and the favour is worth nothing.
-  (F4, F7; default, open question 9)
+  (F4, F7; default, open question 7)
 - **A soldiers' favour earned on the strike day.** It comes too late to stop a raid, which
   strikes later in the same tick. A riot has broken out, and can still be put down with it.
   (F4, F6)
@@ -314,14 +316,16 @@ is Roadmap, "A new game shows only" and "The status panel shows the banked favou
 - **Subordinates on the response task when the garrison finishes it.** They are free at once
   and can be assigned before the next tick. Those on other tasks stay there. (F6)
 - **A delay and a hold on the same tribute.** Both are allowed, in either order, for one
-  favour each. (F7, F8; default, open question 10)
-- **A delay on the last day before the tribute.** The countdown goes from 1 to 6, and there is
-  no more alert for that tribute. (F7)
-- **A delay with 4 or more days left.** The alert has not had its day yet, so it is still
-  given when the countdown reaches 3. (F7)
-- **A delay with exactly 3 days left.** The alert was asked for after the tick that brought
-  the countdown to 3. It is not given again, even if Materials were enough then and no longer
-  are. (F7; default, open question 11)
+  favour each. (F7, F8; default, open question 8)
+- **A delay on the last day before the tribute.** The countdown goes from 1 to 6. The alert
+  for that tribute was judged 2 days ago, and is judged again 3 days later. (F7;
+  `imperial-tribute.md`, R10)
+- **A delay with 4 or more days left.** The alert has not had its day yet. It is judged once,
+  when the countdown reaches 3 after the delay. (F7; `imperial-tribute.md`, R10)
+- **A delay with exactly 3 days left.** The countdown goes from 3 to 8. The alert was judged
+  after the tick that brought the countdown to 3, and is judged again 5 days later. It is given
+  then if Materials are below the amount, whether or not they were the first time. (F7;
+  `imperial-tribute.md`, R10, where the last point is a default)
 - **After either kind of game over.** All three calls are refused, whatever is banked, and
   whether or not a threat is open. The banked favours stay as they were. (F6 to F8;
   `daily-tick.md`, G8)
@@ -345,7 +349,7 @@ these rules. Expected values are for today's numbers in `Balance`.
 - **Every call** in these tests is made like this: note `rng.state`, call the `can_` method,
   then call the method. Both return the same value, and `rng.state` has not moved.
 - **"Refused"** means that both return `false` and that nothing has changed: `day`, the three
-  new `GameState` fields, all six fields of `tribute`, the resources, `threat` and its
+  new `GameState` fields, all five fields of `tribute`, the resources, `threat` and its
   `days_left` and `riot_days`, the progress, requirement and workers of every task, the size
   of `events_log`, and `rng.state`.
 
@@ -386,7 +390,7 @@ The test then makes its own changes and assignments, and sets its own seed last.
 **T1 (constants).** The nine constants have the values in the table.
 
 **T2 (Names, F2). A new game.** In a new `GameState`: `informant_days`, `soldiers_favours` and
-`nobles_favours` are 0; `tribute.is_delayed`, `is_held` and `alert_passed` are `false`; `tasks`
+`nobles_favours` are 0; `tribute.is_delayed` and `is_held` are `false`; `tasks`
 is `quota`, `harvest`, `audit`, each with `grant` `NONE`; `has_task("quota")` is `true`, and
 `has_task` is `false` for `informants`, `garrison`, `nobles` and `""`. All three calls are
 refused.
@@ -632,7 +636,7 @@ once. After the second tick, call in a hold. After the third, call in a delay.
 | Day 5 | 60 | 2 | no call |
 
 A call does not change `required_progress`. At the end `days_until_due` is 101, `is_delayed` and
-`is_held` are `true`, `alert_passed` is `false`, resources are (108, 90, 24) and Next is 233. The
+`is_held` are `true`, resources are (108, 90, 24) and Next is 233. The
 log:
 
 ```
@@ -784,13 +788,13 @@ The refusals after game over are in T35.
 **T29 (F7). A delay.** Standard setup. Add `nobles`, set `nobles_favours` to 2 and `days_until_due`
 as shown. Call in a delay: it returns `true`.
 
-| `days_until_due` before | After | `alert_passed` after |
-|---|---|---|
-| 10 | 15 | `false` |
-| 4 | 9 | `false` |
-| 3 | 8 | `true` |
-| 2 | 7 | `true` |
-| 1 | 6 | `true` |
+| `days_until_due` before | After |
+|---|---|
+| 10 | 15 |
+| 4 | 9 |
+| 3 | 8 |
+| 2 | 7 |
+| 1 | 6 |
 
 In every row `nobles_favours` is 1, `is_delayed` is `true`, `is_held` is `false`, `amount` is 30 and
 resources are (100, 100, 20). The log is
@@ -807,8 +811,8 @@ day before the tribute, set Materials to 100, and tick once more.
 | 3 | 3 | 8 | Day 9 | (72, 80, 26) | 209 |
 | 4 | 4 | 9 | Day 10 | (72, 79, 29) | 93 |
 
-After the payment `days_until_due` is 10, `amount` is 40, and `is_delayed`, `is_held` and
-`alert_passed` are `false`. For the first row, a delay on the last day before the tribute, the log
+After the payment `days_until_due` is 10, `amount` is 40, and `is_delayed` and `is_held`
+are `false`. For the first row, a delay on the last day before the tribute, the log
 is as follows. In the others only the second line's day differs.
 
 ```
@@ -817,19 +821,24 @@ Day 7: Imperial tribute of 30 Materials paid.
 ```
 
 **T31 (F7). The alert after a delay.** Standard setup. Add `nobles`, and set `nobles_favours` to 1,
-Materials to 0 and `days_until_due` as shown. Set seed 1. Ask
+and Materials and `days_until_due` as shown. Set seed 1. Ask
 `tribute.is_low_materials_alert(resources)`, call in a delay, and ask again. Then tick until
-`days_until_due` is 1, setting Materials to 0 and Biologics to 1000 before each tick and asking
-after it.
+`days_until_due` is 1, setting Materials as shown and Biologics to 1000 before each tick and asking
+after it. `amount` is 30 throughout.
 
-| `days_until_due` before | Before the call | After the call | While ticking |
-|---|---|---|---|
-| 4 | `false` | `false` | `true` once, when `days_until_due` is 3 |
-| 3 | `true` | `false` | never `true` |
-| 1 | `false` | `false` | never `true` |
+| `days_until_due` before | Materials before the call | Materials before each tick | Before the call | Straight after it | `days_until_due` after it | Ticks | While ticking |
+|---|---|---|---|---|---|---|---|
+| 4 | 0 | 0 | `false` | `false` | 9 | 8 | `true` only after the 6th tick, Day 7 |
+| 3 | 0 | 0 | `true` | `false` | 8 | 7 | `true` only after the 5th tick, Day 6 |
+| 1 | 0 | 0 | `false` | `false` | 6 | 5 | `true` only after the 3rd tick, Day 4 |
+| 3 | 30 | 0 | `false` | `false` | 8 | 7 | `true` only after the 5th tick, Day 6 |
+| 3 | 0 | 30 | `true` | `false` | 8 | 7 | never `true` |
+
+Wherever it is `true` while ticking, `days_until_due` is 3. In the fourth row Materials were enough
+the first time and are short the second time. In the last row it is the other way round.
 
 **T32 (F8). A hold.** Standard setup. Add `nobles` and set `nobles_favours` to 2. Call in a hold: it
-returns `true`. `nobles_favours` is 1, `is_held` is `true`, `is_delayed` and `alert_passed` are
+returns `true`. `nobles_favours` is 1, `is_held` is `true`, `is_delayed` is
 `false`, `days_until_due` is 100 and `amount` 30. The log is
 `Day 1: A nobles' favour was called in. The next tribute paid will not make the amount grow.` A
 second hold is then refused.
@@ -845,7 +854,7 @@ tick until the second payment.
 | delay, hold | 16 | Days 7 and 17 | 0 | (73, 59, 38) | 65 |
 
 Both payments are 30. `amount` is 30 after the first and 40 after the second. After the first
-payment `is_delayed`, `is_held` and `alert_passed` are `false`. The log for the second row:
+payment `is_delayed` and `is_held` are `false`. The log for the second row:
 
 ```
 Day 1: A nobles' favour was called in. The next tribute paid will not make the amount grow.
@@ -918,6 +927,7 @@ Use a new state for each call.
 | Finishing `Court the Garrison` and `Court the Noble Houses`, the price and the limit | F4, F5; `tasks.md` | T17 to T19; `tasks.md` |
 | A soldiers' favour, only while a threat exists | F6 | T21 to T28, T35 |
 | A nobles' favour, called in two ways | F7, F8; `imperial-tribute.md` | T29 to T36; `imperial-tribute.md` |
+| After a tribute is delayed, the low Materials alert is given again | F7; `imperial-tribute.md`, R10; `main-screen.md`, M14 | T31; `imperial-tribute.md`, T22; `main-screen.md`, T65 |
 | The status panel shows the banked favours, and the buttons | `main-screen.md`, which asks the `can_` methods | `main-screen.md` |
 | Calling one in writes a log line | F9 | T19, T21, T29, T32 |
 | Every number above is a named constant | "Balance" | T1, and reading the code |
@@ -928,22 +938,21 @@ Use a new state for each call.
 
 The owner has not made these choices. Each has a default, so none blocks the builder.
 
-1. **Does a work freeze stop the three tasks?** Default: no. A freeze stops paying tasks only.
-2. **Wording.** Default: the names come from the roadmap; the descriptions in F1 and the lines in F9
+The owner has settled three that stood here: a work freeze does not stop the three tasks (F4),
+favours do not expire (F4), and the low Materials alert is given again after a delay (F7). The last
+is the one that `hub/decisions.md` calls open question 11.
+
+1. **Wording.** Default: the names come from the roadmap; the descriptions in F1 and the lines in F9
    are working text.
-3. **Is there a line when informants run out?** Default: no. The status panel shows the days left.
-4. **Do favours expire?** Default: no. They stay banked until they are called in.
-5. **Which threats do informants help with?** Default: those that form on the day the task is
+2. **Is there a line when informants run out?** Default: no. The status panel shows the days left.
+3. **Which threats do informants help with?** Default: those that form on the day the task is
    finished or on the 14 days after it. A threat already announced gets no more days.
-6. **When in the day does `Court the Garrison` appear?** Default: after all the day's task work if
+4. **When in the day does `Court the Garrison` appear?** Default: after all the day's task work if
    the threat was stopped by work, and straight after the strike line if a raid struck.
-7. **What becomes of garrison progress that is not needed?** Default: it is lost, and the line still
+5. **What becomes of garrison progress that is not needed?** Default: it is lost, and the line still
    names the full 12.
-8. **Can several favours be called in on one day?** Default: yes, as long as each call's own
+6. **Can several favours be called in on one day?** Default: yes, as long as each call's own
    conditions hold.
-9. **Can a nobles' favour earned on the day a tribute is due help with that tribute?** Default: no.
+7. **Can a nobles' favour earned on the day a tribute is due help with that tribute?** Default: no.
    Calls happen between days, and the tribute is handled before the day ends.
-10. **Can one tribute be both delayed and held?** Default: yes, for two favours.
-11. **Is the low Materials alert given again after a delay?** Default: no, if the countdown had
-    already reached 3 when the delay was called in. "Once per tribute" then holds, but a player who
-    had enough that day and falls short later is not warned.
+8. **Can one tribute be both delayed and held?** Default: yes, for two favours.
