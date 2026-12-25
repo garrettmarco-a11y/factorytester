@@ -203,24 +203,42 @@ class Coordinator:
             self.db.execute("ROLLBACK")
             raise
 
-    def heartbeat(self, order_id, worker):
-        """Extend the lease. False means the lease is lost and the worker must stop."""
-        row = self._get(order_id)
-        if row["state"] != "running" or row["worker"] != worker or row["lease_until"] < self.now():
-            return False
-        self.db.execute(
-            "UPDATE orders SET lease_until=?, updated_at=? WHERE id=?",
-            (self.now() + LEASE_SECONDS, self.now(), order_id),
-        )
-        return True
+    def _still_theirs(self, row, worker, stage):
+        """True if this worker holds the order, or held it, lost the lease, and nobody has
+        taken it since. A lapsed lease alone must not throw finished work away."""
+        if row["state"] == "running" and row["worker"] == worker:
+            return True
+        return stage is not None and row["state"] == "queued" and row["stage"] == stage
 
-    def report(self, order_id, worker, result, note="", cost_usd=0.0):
+    def heartbeat(self, order_id, worker, stage=None):
+        """Extend the lease. False means another worker has the order, or it is no longer
+        waiting at the stage this worker was given, and the worker must stop. Pass the
+        stage the order was claimed at so that a lapsed lease can be taken back."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            row = self._get(order_id)
+            if not self._still_theirs(row, worker, stage):
+                self.db.execute("COMMIT")
+                return False
+            if row["state"] != "running":
+                self._event(order_id, worker, "lease_retaken")
+            self.db.execute(
+                "UPDATE orders SET state='running', worker=?, lease_until=?, updated_at=? WHERE id=?",
+                (worker, self.now() + LEASE_SECONDS, self.now(), order_id),
+            )
+            self.db.execute("COMMIT")
+            return True
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
+
+    def report(self, order_id, worker, result, note="", cost_usd=0.0, stage=None):
         """result: pass, fail (costs an attempt), crash (costs no attempt, but five in a
         row block the order) or retry (not ready yet; try again later)."""
         if result not in ("pass", "fail", "crash", "retry"):
             raise ValueError("result must be pass, fail, crash or retry")
         row = self._get(order_id)
-        if row["state"] != "running" or row["worker"] != worker:
+        if not self._still_theirs(row, worker, stage):
             raise RuntimeError("order %s is not held by %s" % (order_id, worker))
         stages = PIPELINES[row["type"]]
         state, stage, failures = "queued", row["stage"], row["failures"]

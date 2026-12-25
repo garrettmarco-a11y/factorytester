@@ -201,6 +201,46 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.worker("integrator-1", "integrator").step(), "done")
         self.c.set_paused(False)
 
+    def test_finished_work_is_reported_even_if_the_lease_lapsed_meanwhile(self):
+        self.c.submit("code", "add feature")
+        self.worker("builder-1", "builder").step()
+        verifier = self.worker("verifier-1", "verifier")
+        real_session = verifier.run_session
+
+        def slow_session(order):  # the lease lapses while the review is being written
+            result = real_session(order)
+            db = Coordinator(self.db)
+            db.db.execute("UPDATE orders SET lease_until=0 WHERE id=?", (order["id"],))
+            db.list()
+            self.assertEqual(db.list()[0]["state"], "queued")
+            return result
+
+        verifier.run_session = slow_session
+        self.assertEqual(verifier.step(), "queued")
+        o = self.order()
+        self.assertEqual(o["stage"], 2)  # on to the integrator, not back to the verifier
+        self.assertEqual(len(self.gh.reviews), 1)
+
+    def test_the_heartbeat_runs_through_the_whole_order_and_survives_a_database_error(self):
+        import time
+        self.cfg["heartbeat_seconds"] = 0.05
+        self.c.submit("code", "add feature")
+        builder = self.worker("builder-1", "builder")
+        seen = []
+        real_checks = builder.run_checks
+
+        def slow_checks():  # after the session: the lease must still be kept alive here
+            db = Coordinator(self.db)
+            db.db.execute("UPDATE orders SET lease_until=1")
+            time.sleep(0.4)
+            seen.append(db.list()[0]["lease_until"] > time.time())
+            return real_checks()
+
+        builder.run_checks = slow_checks
+        self.assertEqual(builder.step(), "queued")
+        self.assertEqual(seen, [True])
+        self.assertEqual(self.order()["stage"], 1)
+
     def test_a_missing_program_is_named_in_the_note(self):
         self.cfg["claude"] = ["no-such-program-xyz"]
         self.c.submit("code", "x")

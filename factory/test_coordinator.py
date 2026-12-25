@@ -89,10 +89,42 @@ class CoordinatorTest(unittest.TestCase):
         self.clock.t += LEASE_SECONDS - 1
         self.assertTrue(self.c.heartbeat(oid, "builder-1"))
         self.clock.t += LEASE_SECONDS + 1
-        self.assertFalse(self.c.heartbeat(oid, "builder-1"))
         self.assertEqual(self.c.claim("builder-2", "builder")["id"], oid)
+        self.assertFalse(self.c.heartbeat(oid, "builder-1"))
         with self.assertRaises(RuntimeError):
             self.c.report(oid, "builder-1", "pass")
+
+    def test_a_lapsed_lease_can_be_taken_back_and_the_work_reported(self):
+        oid = self.c.submit("code", "x")
+        order = self.c.claim("builder-1", "builder")
+        self.clock.t += LEASE_SECONDS + 1
+        self.assertEqual(self.c.list()[0]["state"], "queued")  # the lease lapsed
+        self.assertFalse(self.c.heartbeat(oid, "builder-1"))  # old behaviour without a stage
+        self.assertTrue(self.c.heartbeat(oid, "builder-1", order["stage"]))
+        self.assertEqual(self.c.list()[0]["state"], "running")
+        self.clock.t += LEASE_SECONDS + 1
+        self.c.list()
+        self.assertEqual(self.c.report(oid, "builder-1", "pass", "done", 2.5, order["stage"]), "queued")
+        row = self.c.list()[0]
+        self.assertEqual((row["stage"], row["cost_usd"]), (1, 2.5))
+
+    def test_a_lapsed_lease_is_not_taken_back_once_someone_else_has_the_order(self):
+        oid = self.c.submit("code", "x")
+        order = self.c.claim("builder-1", "builder")
+        self.clock.t += LEASE_SECONDS + 1
+        self.assertEqual(self.c.claim("builder-2", "builder")["id"], oid)
+        self.assertFalse(self.c.heartbeat(oid, "builder-1", order["stage"]))
+        with self.assertRaises(RuntimeError):
+            self.c.report(oid, "builder-1", "pass", "", 0, order["stage"])
+
+    def test_a_lapsed_lease_is_not_taken_back_at_a_later_stage(self):
+        oid = self.c.submit("code", "x")
+        order = self.c.claim("builder-1", "builder")
+        self.clock.t += LEASE_SECONDS + 1
+        self.c.claim("builder-2", "builder")
+        self.c.report(oid, "builder-2", "pass")  # now waiting for a verifier
+        with self.assertRaises(RuntimeError):
+            self.c.report(oid, "builder-1", "pass", "", 0, order["stage"])
 
     def test_cancel(self):
         oid = self.c.submit("plan", "x")
