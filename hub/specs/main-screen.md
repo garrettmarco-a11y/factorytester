@@ -129,7 +129,7 @@ These are six calls on the game, and the making of a new one. The three `call_in
   table. It never calls `Threat.form`. **Stage C**
 - It reads `informant_days`, `soldiers_favours`, `nobles_favours` and `tribute.is_held` to show
   them (M2), and the two numbers of favours and a task's `grant` to word a refusal (M9). It never
-  decides anything from them, and it never reads `tribute.is_delayed` or `tribute.alert_passed`.
+  decides anything from them, and it never reads `tribute.is_delayed`.
   **Stage D**
 - `GameState` adds the starting tasks, the response task and the three later tasks itself
   (`tasks.md`, K5 and K3), so the screen has no version of `_initialize_game_tasks`.

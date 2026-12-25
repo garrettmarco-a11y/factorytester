@@ -91,10 +91,9 @@ open question 13)
 
 **There is no `alert_passed`.** The first plan for Stage D had a third field with this name,
 to stop a second alert for a delayed tribute. The owner has since decided that the alert is
-given again (R10), so the field would have nothing to do, and it is left out. `favours.md`
-(F7 and its tests) and `daily-tick.md` may still name it until they are corrected. On this
-point this spec is the one to follow. (Stage D, "The low Materials alert is given again after
-a delay"; leaving the field out is a default, open question 15)
+given again (R10), so the field would have nothing to do, and it is left out. (Stage D, "The
+low Materials alert is given again after a delay"; leaving the field out is a default, open
+question 15)
 
 The numbers come from `scripts/sim/balance.gd`. (Stage B, "Balance numbers live in
 one script")
