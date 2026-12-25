@@ -101,6 +101,9 @@ class GitHub:
 
 
 class Worker:
+    _proc = None
+    _lease_lost = threading.Event()
+
     def __init__(self, name, role, clone, cfg, coordinator, github=None, hidden_checks=None, log=print, auth=None):
         self.name, self.role, self.cfg, self.c, self.log = name, role, cfg, coordinator, log
         self.clone = os.path.abspath(clone)
@@ -187,29 +190,40 @@ class Worker:
                          "the factory commits them.")
         return "\n\n---\n\n".join(p for p in parts if p)
 
+    def _heartbeat(self, order, stop):
+        """Keep the lease for as long as this worker holds the order: through the session,
+        the checks and the push, not only while Claude runs. A database hiccup is retried at
+        the next beat. If the order really has gone to someone else, stop the session."""
+        db = None
+        while not stop.wait(self.cfg["heartbeat_seconds"]):
+            try:
+                if db is None:
+                    db = Coordinator(self.c.path)  # sqlite connections cannot be shared between threads
+                db.checkin(self.name, self.role)
+                if not db.heartbeat(order["id"], self.name, order["stage"]):
+                    self._lease_lost.set()
+                    proc = self._proc
+                    if proc is not None:
+                        proc.kill()
+                    break
+            except Exception:
+                if db is not None:
+                    try:
+                        db.db.close()
+                    except Exception:
+                        pass
+                db = None
+        if db is not None:
+            db.db.close()
+
     def run_session(self, order):
-        """Run one Claude session, sending heartbeats. Returns (ok, text, cost)."""
+        """Run one Claude session. Returns (ok, text, cost)."""
         cmd = resolve(list(self.cfg["claude"]) + ["--max-budget-usd", str(self.cfg["max_budget_usd"])])
         env = {k: v for k, v in os.environ.items()
                if k not in ("GH_TOKEN", "GITHUB_TOKEN", "FACTORY_APP_ID", "FACTORY_APP_KEY")}
         proc = subprocess.Popen(cmd, cwd=self.clone, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-        lost = threading.Event()
-        done = threading.Event()
-
-        def beat():
-            beat_db = Coordinator(self.c.path)  # sqlite connections cannot be shared between threads
-            try:
-                while not done.wait(self.cfg["heartbeat_seconds"]):
-                    beat_db.checkin(self.name, self.role)
-                    if not beat_db.heartbeat(order["id"], self.name):
-                        lost.set()
-                        proc.kill()  # a lost lease stops the work
-                        return
-            finally:
-                beat_db.db.close()
-
-        threading.Thread(target=beat, daemon=True).start()
+        self._proc = proc  # so that the heartbeat can stop the session if the order is taken away
         try:
             out, err = proc.communicate(self.prompt(order), timeout=self.cfg["session_timeout_minutes"] * 60)
         except subprocess.TimeoutExpired:
@@ -217,8 +231,8 @@ class Worker:
             out, err = proc.communicate()
             return False, "session timed out", 0.0
         finally:
-            done.set()
-        if lost.is_set():
+            self._proc = None
+        if self._lease_lost.is_set():
             return False, "lease lost", 0.0
         try:
             data = json.loads(out)
@@ -373,12 +387,21 @@ class Worker:
         if order is None:
             return None
         self.log("%s: order %d (%s) %s" % (self.name, order["id"], order["type"], order["title"]))
+        self._lease_lost, self._proc = threading.Event(), None
+        stop = threading.Event()
+        beat = threading.Thread(target=self._heartbeat, args=(order, stop), daemon=True)
+        beat.start()
         try:
             result, note, cost = self.work(order)
         except Exception as e:  # a wrapper fault must not cost the order an attempt
             result, note, cost = "crash", "worker error: %s" % e, 0.0
+        finally:
+            stop.set()
+            beat.join(timeout=10)
         try:
-            state = self.c.report(order["id"], self.name, result, note, cost)
+            # Passing the stage lets a finished order be reported even if its lease lapsed
+            # meanwhile, as long as nobody else has taken it.
+            state = self.c.report(order["id"], self.name, result, note, cost, order["stage"])
         except RuntimeError:
             state = "lease lost"
         self.log("%s: order %d %s -> %s. %s" % (self.name, order["id"], result, state, note.splitlines()[0][:150] if note else ""))
