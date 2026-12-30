@@ -9,8 +9,9 @@ Ctrl+C, the workers finish the orders they hold, claim nothing new, and stop.
   python factory/run.py --rounds 3 --budget 15 --hours 2
   python factory/run.py --rounds 0        (no planning: just work the queue, until Ctrl+C)
 
-Each slot gets its own clone under --slots (default: a "slots" folder beside
-this repository). Missing clones are made for you. Each worker's output is also
+Each slot gets its own clone under --slots (default: a folder beside this
+repository named after it, such as "mygame-slots", so two games never share
+clones). Missing clones are made for you. Each worker's output is also
 kept in factory/state/logs/.
 """
 import argparse
@@ -24,11 +25,27 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+import update  # noqa: E402
 from autoplan import Autoplan  # noqa: E402
 from coordinator import Coordinator, DEFAULT_DB  # noqa: E402
 from worker import load_config  # noqa: E402
 
 WINDOWS = os.name == "nt"
+UNFILLED = "TEMPLATE-NOT-FILLED-IN"
+OWNER_DOCS = ("hub/gdd.md", "hub/roadmap.md", "hub/decisions.md")
+
+
+def unfilled_docs(repo=REPO):
+    """The owner's hub documents that are missing or still hold the template's marker line."""
+    found = []
+    for name in OWNER_DOCS:
+        try:
+            with open(os.path.join(repo, name), encoding="utf-8") as f:
+                if UNFILLED in f.read():
+                    found.append(name)
+        except OSError:
+            found.append(name)
+    return found
 MAX_RESTARTS = 3
 
 
@@ -40,8 +57,9 @@ class Factory:
     def __init__(self, cfg, db=DEFAULT_DB, slots_dir=None, config_path=None, hidden_checks=None,
                  log=print, popen=subprocess.Popen, sleep=time.sleep):
         self.cfg, self.db, self.config_path, self.hidden_checks = cfg, db, config_path, hidden_checks
-        self.slots_dir = os.path.abspath(slots_dir or os.path.join(os.path.dirname(REPO), "slots"))
+        self.slots_dir = os.path.abspath(slots_dir or os.path.join(os.path.dirname(REPO), os.path.basename(REPO) + "-slots"))
         self.log, self.popen, self.sleep = log, popen, sleep
+        self.repo_dir = REPO
         self.c = Coordinator(db)
         self.procs = {}
         self.restarts = {}
@@ -166,7 +184,14 @@ class Factory:
         for name in ("SIGTERM", "SIGBREAK"):
             if hasattr(signal, name) and threading.current_thread() is threading.main_thread():
                 signal.signal(getattr(signal, name), interrupt)
+        todo = unfilled_docs(self.repo_dir) if rounds > 0 else []
+        if todo:  # a planner reading an empty template would spend money planning nothing useful
+            self.log("Not starting, because the game has not been described yet. Write %s, remove the "
+                     "line containing %s from each, and merge them into the base branch."
+                     % (", ".join(todo), UNFILLED))
+            return 1
         self.c.set_paused(False)
+        self.c.set_halt("")  # a reason left by the last run has been read by now
         self.ensure_slots()
         if not self.start_all():
             self.stop()
@@ -184,6 +209,7 @@ class Factory:
                     reason = auto.step()
                 else:
                     auto.warn_about_missing_workers()
+                    reason = self.c.halt_reason() or None
                 if reason is None:
                     self.sleep(poll_seconds)
         except KeyboardInterrupt:
@@ -198,12 +224,15 @@ def main(argv=None):
     p.add_argument("--rounds", type=int, default=3, help="plan orders to submit before stopping; 0 for none (default 3)")
     p.add_argument("--budget", type=float, default=20.0, help="dollars the new orders may cost (default 20)")
     p.add_argument("--hours", type=float, default=3.0, help="hours to run before stopping (default 3)")
-    p.add_argument("--slots", default=None, help="folder holding one clone per worker (default: ../slots)")
+    p.add_argument("--slots", default=None, help="folder holding one clone per worker (default: ../<this folder's name>-slots)")
     p.add_argument("--hidden-checks", default=None, help="folder of extra checks shown only to verifiers")
     p.add_argument("--db", default=DEFAULT_DB)
     p.add_argument("--config", default=None)
     a = p.parse_args(argv)
     factory = Factory(load_config(a.config), a.db, a.slots, a.config, a.hidden_checks)
+    behind = update.behind_line(REPO)  # one short fetch of the template; silent when it cannot be reached
+    if behind:
+        factory.log(behind)
     return factory.run(a.rounds, a.budget, a.hours)
 
 
