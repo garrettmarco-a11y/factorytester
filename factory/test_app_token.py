@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from app_token import AppAuth, _open, make_jwt
+from app_token import AppAuth, _open, make_jwt, repo_from_url, repo_name
 
 
 def unb64(part):
@@ -104,6 +104,24 @@ class AppTokenTest(unittest.TestCase):
         with self.assertRaises(urllib.error.URLError):
             _open("req", opener=opener, bundle=lambda: "unused")
         self.assertEqual(len(calls), 1)
+
+    def test_repository_name_is_read_from_a_github_address(self):
+        for url in ("https://github.com/owner/my-game.git", "https://github.com/owner/my-game",
+                    "git@github.com:owner/my-game.git", "https://github.com/owner/my-game/\n"):
+            self.assertEqual(repo_from_url(url), "owner/my-game")
+        with self.assertRaises(RuntimeError):
+            repo_from_url("https://example.com/owner/my-game.git")
+
+    def test_a_configured_repository_wins_and_an_empty_one_comes_from_origin(self):
+        import shutil, subprocess, tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertEqual(repo_name("a/b", tmp), "a/b")
+        with self.assertRaises(RuntimeError):
+            repo_name("", tmp)
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        subprocess.run(["git", "remote", "add", "origin", "https://github.com/owner/other-game.git"], cwd=tmp, check=True)
+        self.assertEqual(repo_name("", os.path.join(tmp)), "owner/other-game")
 
 
 if __name__ == "__main__":

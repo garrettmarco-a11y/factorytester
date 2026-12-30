@@ -15,6 +15,7 @@ Check the setup with:  python factory/app_token.py
 import base64
 import json
 import os
+import re
 import ssl
 import subprocess
 import sys
@@ -157,11 +158,34 @@ class AppAuth:
         return env
 
 
+def repo_from_url(url):
+    """'owner/name' from a GitHub address such as https://github.com/owner/name.git."""
+    m = re.search(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?\s*$", url or "")
+    if not m:
+        raise RuntimeError("cannot tell the GitHub repository from the address %r. "
+                           "Set \"repo\" in factory/config.json to owner/name." % url)
+    return "%s/%s" % (m.group(1), m.group(2))
+
+
+def repo_name(configured, folder):
+    """The repository to work on: the configured one, or else the one this clone came from."""
+    if configured:
+        return configured
+    try:
+        url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=folder, check=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        raise RuntimeError("\"repo\" is empty in factory/config.json and %s is not a clone with an "
+                           "'origin' address. Clone the game's repository, or set \"repo\"." % folder)
+    return repo_from_url(url)
+
+
 def main():
     repo = None
     try:
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as f:
-            repo = json.load(f)["repo"]
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "config.json"), encoding="utf-8") as f:
+            repo = repo_name(json.load(f)["repo"], here)
         auth = AppAuth.from_env(repo)
         if auth is None:
             print("FACTORY_APP_ID and FACTORY_APP_KEY are not set.")

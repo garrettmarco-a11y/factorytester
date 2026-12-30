@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from coordinator import Coordinator
-from run import Factory, role_of
+from run import Factory, role_of, OWNER_DOCS, REPO, UNFILLED
 
 
 class FakeProc:
@@ -37,7 +37,28 @@ class RunTest(unittest.TestCase):
         f = Factory(self.cfg, self.db, os.path.join(self.tmp, "slots"), log=self.lines.append,
                     popen=self.popen, sleep=sleep)
         f.kill = lambda proc: setattr(proc, "killed", True)
+        f.repo_dir = os.path.join(self.tmp, "game")
+        for name in OWNER_DOCS:
+            path = os.path.join(f.repo_dir, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as doc:
+                doc.write("# written by the owner\n")
         return f
+
+    def test_slots_default_to_a_folder_named_after_this_repository(self):
+        f = Factory(self.cfg, self.db, log=self.lines.append, popen=self.popen)
+        self.assertEqual(os.path.dirname(f.slots_dir), os.path.dirname(REPO))
+        self.assertEqual(os.path.basename(f.slots_dir), os.path.basename(REPO) + "-slots")
+
+    def test_planning_does_not_start_while_a_hub_document_is_still_the_template(self):
+        f = self.factory()
+        with open(os.path.join(f.repo_dir, "hub", "roadmap.md"), "w", encoding="utf-8") as doc:
+            doc.write("<!-- %s -->\n# Roadmap\n" % UNFILLED)
+        os.remove(os.path.join(f.repo_dir, "hub", "gdd.md"))
+        self.assertEqual(f.run(rounds=1, budget=1, hours=1, poll_seconds=0), 1)
+        self.assertEqual(self.started, [])
+        self.assertIn("hub/gdd.md, hub/roadmap.md", self.lines[-1])
+        self.assertNotIn("decisions", self.lines[-1])
 
     def test_role_comes_from_the_slot_name(self):
         self.assertEqual(role_of("builder-2"), "builder")
